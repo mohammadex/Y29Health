@@ -1,0 +1,96 @@
+package com.example.y29health
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+
+data class Settings(
+    val syncMin: Int = 15,
+    val monitorOn: Boolean = true,
+    val monitorMin: Int = 30,
+    val weatherOn: Boolean = true,
+    val weatherMin: Int = 60,
+    val addressOn: Boolean = true,
+    val stepGoal: Int = 8000,
+    val shiftHours: Double = 0.0,
+    val autoStart: Boolean = true,
+    val lang: Int = 0,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val mac: String? = null,
+)
+
+object Prefs {
+    lateinit var raw: SharedPreferences
+        private set
+    val flow = MutableStateFlow(Settings())
+    private var inited = false
+
+    fun init(ctx: Context) {
+        if (inited) return
+        raw = ctx.applicationContext.getSharedPreferences("y29", Context.MODE_PRIVATE)
+        flow.value = Settings(
+            syncMin = raw.getInt("syncMin", 15),
+            monitorOn = raw.getBoolean("monitorOn", true),
+            monitorMin = raw.getInt("monitorMin", 30),
+            weatherOn = raw.getBoolean("weatherOn3", true),
+            weatherMin = raw.getInt("weatherMin", 60),
+            addressOn = raw.getBoolean("addressOn", true),
+            stepGoal = raw.getInt("stepGoal", 8000),
+            shiftHours = raw.getString("shift", "0")?.toDoubleOrNull() ?: 0.0,
+            autoStart = raw.getBoolean("autoStart", true),
+            lang = raw.getInt("lang", 0),
+            lat = raw.getString("lat", null)?.toDoubleOrNull(),
+            lon = raw.getString("lon", null)?.toDoubleOrNull(),
+            mac = raw.getString("mac", null),
+        )
+        inited = true
+    }
+
+    val s: Settings get() = flow.value
+
+    fun update(f: (Settings) -> Settings) {
+        val n = f(flow.value)
+        flow.value = n
+        raw.edit()
+            .putInt("syncMin", n.syncMin).putBoolean("monitorOn", n.monitorOn).putInt("monitorMin", n.monitorMin)
+            .putBoolean("weatherOn3", n.weatherOn).putInt("weatherMin", n.weatherMin).putBoolean("addressOn", n.addressOn)
+            .putInt("stepGoal", n.stepGoal).putString("shift", n.shiftHours.toString()).putBoolean("autoStart", n.autoStart).putInt("lang", n.lang)
+            .putString("lat", n.lat?.toString()).putString("lon", n.lon?.toString()).putString("mac", n.mac)
+            .apply()
+    }
+}
+
+data class UiState(
+    val status: String = "متوقف",
+    val connected: Boolean = false,
+    val running: Boolean = false,
+    val battery: Int = -1,
+    val steps: Long = 0,
+    val kcal: Long = 0,
+    val dist: Long = 0,
+    val hr: Int = 0,
+    val hrTime: Long = 0,
+    val spo2: Int = 0,
+    val spo2Time: Long = 0,
+    val lastSync: Long = 0,
+    val lastHc: String = "",
+    val weather: String = "",
+    val address: String = "",
+    val measuring: String = "",
+    val dialInfo: String = "",
+    val dialIds: String = "",
+    val dialProgress: Float = 0f,
+    val dialStatus: String = "",
+    val log: List<String> = emptyList(),
+)
+
+object AppBus {
+    val state = MutableStateFlow(UiState())
+    fun update(f: (UiState) -> UiState) = state.update(f)
+    fun log(s: String) {
+        val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        state.update { it.copy(log = (it.log + "$t $s").takeLast(300)) }
+    }
+}

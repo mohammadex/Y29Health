@@ -1,0 +1,116 @@
+package com.example.y29health
+
+data class WDay(val code: Int, val max: Int, val min: Int)
+data class WeatherResult(val curTemp: Int, val curCode: Int, val days: List<WDay>)
+
+object Protocol {
+    fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xFF
+    fun u16(b: ByteArray, i: Int) = (u8(b, i) shl 8) or u8(b, i + 1)
+    fun u32(b: ByteArray, i: Int): Long =
+        (u8(b, i).toLong() shl 24) or (u8(b, i + 1).toLong() shl 16) or (u8(b, i + 2).toLong() shl 8) or u8(b, i + 3).toLong()
+
+    /** WMO weather code (Open-Meteo) -> Fere Fit watch icon code (derived from the app's getWeatherCode2). */
+    fun wmoToWatch(c: Int): Int = when (c) {
+        0, 1 -> 1          // clear
+        2 -> 2             // partly cloudy
+        3 -> 2             // overcast (code 0 avoided: suspected watch crash)
+        45, 48 -> 12       // fog
+        51, 53, 55, 56, 57, 61, 80 -> 8   // light rain / drizzle
+        63, 66, 67, 81 -> 7               // moderate rain
+        65, 82 -> 6                       // heavy rain
+        71, 77 -> 11                      // snow
+        73, 85 -> 10                      // moderate snow
+        75, 86 -> 9                       // heavy snow
+        95, 96, 99 -> 4                   // thunderstorm
+        else -> 2
+    }
+
+    fun weatherFrame(r: WeatherResult): ByteArray {
+        val f = ByteArray(20)
+        f[0] = 0x10
+        f[1] = 0
+        f[2] = r.curCode.toByte()
+        f[3] = r.curTemp.toByte()
+        val d0 = r.days[0]
+        f[4] = maxOf(d0.max, r.curTemp).toByte()
+        f[5] = minOf(d0.min, r.curTemp).toByte()
+        for (k in 1..3) {
+            val d = r.days[minOf(k, r.days.size - 1)]
+            f[3 * k + 3] = d.code.toByte()
+            f[3 * k + 4] = d.max.toByte()
+            f[3 * k + 5] = d.min.toByte()
+        }
+        return f
+    }
+
+    /** Address text frames (Fere Fit sendAddressToDevice): 07 00 FF FE <utf16le...>, 07 <n> <18 bytes>, 07 FF <last>. */
+    fun addressFrames(text: String): List<ByteArray> {
+        val t = if (text.length > 60) text.substring(0, 57) + "..." else text
+        val data = t.toByteArray(Charsets.UTF_16LE)
+        val n = data.size
+        val out = ArrayList<ByteArray>()
+        var frame = ByteArray(20)
+        var idx = 0
+        var counter = 0
+        for (i in 0 until n) {
+            if (idx == 0 && i == 0) {
+                frame[0] = 7; frame[1] = 0; frame[2] = 0xFF.toByte(); frame[3] = 0xFE.toByte(); frame[4] = data[0]
+                idx = 5
+                if (n == 1) { out.add(frame); break }
+                continue
+            }
+            if (idx == 0) {
+                frame[0] = 7
+                frame[1] = if (n - i > 18) counter.toByte() else 0xFF.toByte()
+                frame[2] = data[i]
+                idx = 3
+            } else {
+                frame[idx] = data[i]
+                idx++
+            }
+            if (idx == 20 || i == n - 1) {
+                out.add(frame)
+                frame = ByteArray(20)
+                idx = 0
+                counter++
+            }
+        }
+        return out
+    }
+
+    fun parseHex(s: String): ByteArray? = try {
+        val clean = s.trim().replace(Regex("[^0-9A-Fa-f]"), "")
+        if (clean.isEmpty() || clean.length % 2 != 0) null
+        else ByteArray(clean.length / 2) { clean.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    } catch (e: Exception) { null }
+
+    private fun be32(v: Long) = byteArrayOf((v shr 24).toByte(), (v shr 16).toByte(), (v shr 8).toByte(), v.toByte())
+
+    /** Fere Fit syncTime: 01 <utc epoch s BE> <tz offset s BE> <1=24h|2=12h> <lang> <lang==1>. */
+    fun timeFrame(is24h: Boolean, lang: Int): ByteArray {
+        val now = System.currentTimeMillis()
+        val off = java.util.TimeZone.getDefault().getOffset(now) / 1000
+        val f = ByteArray(12)
+        f[0] = 1
+        be32(now / 1000).copyInto(f, 1)
+        be32(off.toLong()).copyInto(f, 5)
+        f[9] = if (is24h) 1 else 2
+        f[10] = lang.toByte()
+        f[11] = if (lang == 1) 1 else 0
+        return f
+    }
+
+    /** Bearing to the Kaaba in degrees (0..359) and Fere Fit frame BA 00 <lo> <hi>. */
+    fun qiblaDeg(lat: Double, lon: Double): Int {
+        val p1 = Math.toRadians(lat); val l1 = Math.toRadians(lon)
+        val p2 = Math.toRadians(21.4225); val l2 = Math.toRadians(39.8262)
+        val dl = l2 - l1
+        val y = Math.sin(dl) * Math.cos(p2)
+        val x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)
+        var d = Math.toDegrees(Math.atan2(y, x))
+        if (d < 0) d += 360.0
+        return (d % 360.0).toInt()
+    }
+
+    fun qiblaFrame(deg: Int): ByteArray = byteArrayOf(0xBA.toByte(), 0, deg.toByte(), (deg shr 8).toByte())
+}

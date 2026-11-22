@@ -1,0 +1,417 @@
+package com.example.y29health
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import kotlin.math.abs
+
+class SyncService : Service() {
+    companion object {
+        const val CH = "y29_sync"
+        const val NID = 1
+        const val A_SYNC = "sync"
+        const val A_MEASURE = "measure"
+        const val A_WEATHER = "weather"
+        const val A_RESCHEDULE = "resched"
+        const val A_STOP = "stop"
+
+        @Volatile var instance: SyncService? = null
+
+        fun start(ctx: Context, action: String? = null) {
+            val i = Intent(ctx, SyncService::class.java)
+            if (action != null) i.action = action
+            ContextCompat.startForegroundService(ctx, i)
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var health: HealthSync
+    private lateinit var ble: Y29Ble
+    private lateinit var dial: DialManager
+    private var started = false
+    private var flushPending = false
+    private var measuring = false
+    private var lastNotif = "در حال راه‌اندازی…"
+
+    private val syncTick = object : Runnable {
+        override fun run() { runSync(); main.postDelayed(this, Prefs.s.syncMin * 60_000L) }
+    }
+    private val monTick = object : Runnable {
+        override fun run() {
+            if (Prefs.s.monitorOn) measureNow()
+            main.postDelayed(this, Prefs.s.monitorMin * 60_000L)
+        }
+    }
+    private val weatherTick = object : Runnable {
+        override fun run() {
+            if (Prefs.s.weatherOn) pushWeather()
+            main.postDelayed(this, Prefs.s.weatherMin * 60_000L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        Prefs.init(this)
+        instance = this
+        health = HealthSync(this)
+        ble = Y29Ble(this, AppBus::log, ::onPacket, ::onState)
+        dial = DialManager(ble, main)
+        ble.onWriteDone = { dial.onWriteDone() }
+        ble.savedAddress = Prefs.s.mac
+        ble.onAddress = { a -> if (Prefs.s.mac != a) Prefs.update { it.copy(mac = a) } }
+        ble.onReady = { onReady() }
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH, "همگام‌سازی ساعت", NotificationManager.IMPORTANCE_LOW))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startFg(lastNotif)
+        when (intent?.action) {
+            A_SYNC -> runSync()
+            A_MEASURE -> measureNow()
+            A_WEATHER -> pushWeather()
+            A_RESCHEDULE -> scheduleTicks()
+            A_STOP -> { shutdown(); return START_NOT_STICKY }
+        }
+        if (!started) {
+            started = true
+            AppBus.update { it.copy(running = true) }
+            ble.start()
+            scheduleTicks()
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        ble.stop()
+        scope.cancel()
+        instance = null
+        AppBus.update { it.copy(running = false, connected = false, status = "متوقف") }
+        super.onDestroy()
+    }
+
+    private fun shutdown() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    // ---------- notification ----------
+    private fun buildNotif(text: String): Notification {
+        val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CH)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle("Y29 Health Bridge")
+            .setContentText(text)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    private fun startFg(text: String) {
+        val n = buildNotif(text)
+        if (Build.VERSION.SDK_INT >= 29) {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            val loc = androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (loc) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            startForeground(NID, n, type)
+        } else startForeground(NID, n)
+    }
+
+    private fun onState(text: String, connected: Boolean) {
+        lastNotif = text
+        if (!connected) dial.abort("اتصال قطع شد")
+        AppBus.update { it.copy(status = text, connected = connected) }
+        getSystemService(NotificationManager::class.java).notify(NID, buildNotif(text))
+    }
+
+    // ---------- scheduling ----------
+    private fun scheduleTicks() {
+        main.removeCallbacks(syncTick); main.removeCallbacks(monTick); main.removeCallbacks(weatherTick)
+        main.postDelayed(syncTick, Prefs.s.syncMin * 60_000L)
+        if (Prefs.s.monitorOn) main.postDelayed(monTick, Prefs.s.monitorMin * 60_000L)
+        if (Prefs.s.weatherOn) main.postDelayed(weatherTick, Prefs.s.weatherMin * 60_000L)
+    }
+
+    private fun onReady() {
+        AppBus.log("ساعت آماده است")
+        sendTime()
+        runSync()
+        if (Prefs.s.weatherOn) pushWeather()
+    }
+
+    // ---------- actions ----------
+    fun sendRaw(b: ByteArray) {
+        if (ble.ready) ble.sendRaw(b) else AppBus.log("ساعت متصل نیست")
+    }
+
+    private fun runSync() {
+        if (!ble.ready) { AppBus.log("ساعت متصل نیست؛ بعد از اتصال همگام می‌شود"); return }
+        if (dial.busy) { AppBus.log("انتقال واچ‌فیس در جریان است؛ همگام‌سازی بعداً"); return }
+        AppBus.log("همگام‌سازی…")
+        ble.send(0x14)
+        ble.send(0x31, 0x01) // live step push
+        val today = LocalDate.now()
+        for (i in 0..1) {
+            val d = today.minusDays(i.toLong())
+            val y = d.year - 2000
+            if (i == 0) ble.send(0x13, y, d.monthValue, d.dayOfMonth)
+            ble.send(0x16, y, d.monthValue, d.dayOfMonth)
+            ble.send(0x15, y, d.monthValue, d.dayOfMonth)
+        }
+        main.postDelayed({ doFlush() }, 7 * Y29Ble.GAP_MS + 2500)
+    }
+
+    private fun scheduleFlush(delayMs: Long = 60_000) {
+        if (flushPending) return
+        flushPending = true
+        main.postDelayed({ flushPending = false; doFlush() }, delayMs)
+    }
+
+    private fun doFlush() {
+        scope.launch {
+            val n = health.flush(AppBus::log)
+            AppBus.update {
+                it.copy(
+                    lastSync = System.currentTimeMillis(),
+                    lastHc = when {
+                        n < 0 -> "نیاز به مجوز/خطا"
+                        n == 0 -> "داده‌ی جدیدی نبود"
+                        else -> "$n رکورد نوشته شد"
+                    }
+                )
+            }
+        }
+    }
+
+    fun sendTime() {
+        if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
+        val is24 = android.text.format.DateFormat.is24HourFormat(this)
+        ble.sendRaw(Protocol.timeFrame(is24, Prefs.s.lang))
+        AppBus.log("زمان و تاریخ گوشی به ساعت ارسال شد")
+    }
+
+    private var phase = 0 // 0 idle, 1 heart rate, 2 SpO2
+    private var gen = 0
+
+    fun measureNow() {
+        if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
+        if (phase != 0 || dial.busy) return
+        startHr()
+    }
+
+    // The watch reports the value (E1) ~30 s after start; we stop right after it, with a timeout as safety net.
+    private fun startHr() {
+        phase = 1; val g = ++gen
+        AppBus.update { it.copy(measuring = "در حال اندازه‌گیری ضربان…") }
+        ble.send(0x60, 0, 1)
+        main.postDelayed({ if (phase == 1 && gen == g) endHr() }, 75_000)
+    }
+
+    private fun endHr() {
+        ble.send(0x60, 0, 0)
+        phase = 0; val g = ++gen
+        main.postDelayed({ if (phase == 0 && gen == g) startSpo2() }, 5_000)
+    }
+
+    private fun startSpo2() {
+        phase = 2; val g = ++gen
+        AppBus.update { it.copy(measuring = "در حال اندازه‌گیری اکسیژن…") }
+        ble.send(0x60, 2, 1)
+        main.postDelayed({ if (phase == 2 && gen == g) endSpo2() }, 60_000)
+    }
+
+    private fun endSpo2() {
+        ble.send(0x60, 2, 0)
+        phase = 0; gen++
+        AppBus.update { it.copy(measuring = "") }
+        scheduleFlush(3000)
+    }
+
+    private suspend fun location(): Pair<Double, Double>? {
+        val fresh = LocationHelper.fresh(this)
+        if (fresh != null) {
+            val s = Prefs.s
+            if (s.lat == null || s.lon == null || abs(s.lat - fresh.first) > 0.01 || abs(s.lon - fresh.second) > 0.01) {
+                Prefs.update { it.copy(lat = fresh.first, lon = fresh.second) }
+            }
+            return fresh
+        }
+        val s = Prefs.s
+        return if (s.lat != null && s.lon != null) s.lat to s.lon else null
+    }
+
+    private var lastWeatherAt = 0L
+
+    fun pushWeather(testCode: Int? = null) {
+        if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
+        if (dial.busy) { AppBus.log("انتقال واچ‌فیس در جریان است"); return }
+        val gap = System.currentTimeMillis() - lastWeatherAt
+        if (gap < 60_000) { AppBus.log("آب‌وهوا: حداقل ۶۰ ثانیه بین دو ارسال لازم است (برای جلوگیری از ریست ساعت)"); return }
+        lastWeatherAt = System.currentTimeMillis()
+        scope.launch {
+            try {
+                val frame: ByteArray
+                val label: String
+                if (testCode != null) {
+                    val d = WDay(testCode, 25, 15)
+                    frame = Protocol.weatherFrame(WeatherResult(20, testCode, listOf(d, d, d, d)))
+                    label = "تست کد $testCode"
+                } else {
+                    val loc = location()
+                    if (loc == null) { AppBus.log("مکان مشخص نیست؛ GPS گوشی را روشن کن"); return@launch }
+                    val r = withContext(Dispatchers.IO) { WeatherClient.fetch(loc.first, loc.second) }
+                    frame = Protocol.weatherFrame(r)
+                    label = "${r.curTemp}° (امروز ${r.days[0].min}..${r.days[0].max}°)"
+                }
+                ble.sendRaw(frame, before = 3_000, after = 20_000)
+                AppBus.update { it.copy(weather = label) }
+                AppBus.log("آب‌وهوا ارسال شد: $label")
+            } catch (e: Exception) {
+                AppBus.log("خطا در آب‌وهوا: $e")
+            }
+        }
+    }
+
+    /** Answer to the watch's GPS request (06 00): street/city text + qibla direction. Also used from the tools tab. */
+    fun sendAddress(manual: String? = null) {
+        if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
+        scope.launch {
+            var loc: Pair<Double, Double>? = null
+            val text = manual ?: run {
+                AppBus.log("در حال گرفتن موقعیت…")
+                loc = location()
+                val l = loc
+                if (l == null) null else withContext(Dispatchers.IO) { LocationHelper.street(this@SyncService, l.first, l.second) }
+            }
+            if (text.isNullOrBlank()) { AppBus.log("آدرس پیدا نشد (GPS/مجوز مکان/اینترنت را چک کن)"); return@launch }
+            Protocol.addressFrames(text).forEach { ble.sendRaw(it) }
+            loc?.let { ble.sendRaw(Protocol.qiblaFrame(Protocol.qiblaDeg(it.first, it.second))) }
+            AppBus.update { it.copy(address = text) }
+            AppBus.log("آدرس ارسال شد: $text")
+        }
+    }
+
+    // ---------- watch face API ----------
+    fun dialInfo() { if (ble.ready) dial.requestInfo() else AppBus.log("ساعت متصل نیست") }
+    fun dialList() { if (ble.ready) dial.requestList() else AppBus.log("ساعت متصل نیست") }
+    fun dialDelete(id: String) { if (ble.ready) dial.delete(id) else AppBus.log("ساعت متصل نیست") }
+
+    fun dialSendImage(bm: android.graphics.Bitmap, rotate: Int, position: Int, color: Int) {
+        val i = dial.info
+        if (i == null || dial.mode < 0) { AppBus.update { it.copy(dialStatus = "اول «خواندن اطلاعات ساعت» را بزن و چند ثانیه صبر کن") }; return }
+        val tab = DialTable.lookup(i.dialType)
+        val rw = tab?.first ?: if (i.screenW > 0) i.screenW else 240
+        val rh = tab?.second ?: if (i.screenH > 0) i.screenH else 240
+        scope.launch {
+            if (dial.mode == 0) {
+                // legacy: raw RGB565 of the full screen size
+                val bytes = withContext(Dispatchers.Default) { DialImage.toRgb565(bm, rw, rh, rotate) }
+                dial.sendImage(bytes, 1, position, DialImage.color565(color))
+            } else {
+                val sw = if (i.w > 0) i.w else 90
+                val sh = if (i.h > 0) i.h else 90
+                val bin = withContext(Dispatchers.Default) { DialImage.customBin(bm, rw, rh, sw, sh, i.corner, rotate) }
+                dial.sendCustomBin(bin, 1, position, DialImage.color565(color))
+            }
+        }
+    }
+
+    fun dialSendDemo(rotate: Int, position: Int, color: Int) {
+        val i = dial.info
+        if (i == null) { AppBus.update { it.copy(dialStatus = "اول «خواندن اطلاعات ساعت» را بزن") }; return }
+        val tab = DialTable.lookup(i.dialType)
+        dialSendImage(DialImage.demo(tab?.first ?: 240, tab?.second ?: 240), rotate, position, color)
+    }
+
+    fun dialSendBin(bin: ByteArray) { dial.sendBin(bin) }
+
+    // ---------- parsing ----------
+    private fun shiftSec(): Long = (Prefs.s.shiftHours * 3600).toLong()
+
+    private fun onPacket(b: ByteArray) {
+        AppBus.log("← " + hex(b))
+        if (b.isEmpty()) return
+        try {
+            when (Protocol.u8(b, 0)) {
+                0x94 -> if (b.size >= 2) AppBus.update { it.copy(battery = Protocol.u8(b, 1)) }
+                0xB2, 0xB3 -> if (b.size >= 12 && Protocol.u8(b, 1) == 1) {
+                    val d = Daily(Protocol.u32(b, 2), Protocol.u16(b, 6).toLong(), Protocol.u32(b, 8))
+                    health.daily[LocalDate.now()] = d
+                    AppBus.update { it.copy(steps = d.steps, kcal = d.kcal, dist = d.dist) }
+                    scheduleFlush()
+                }
+                0x93 -> if (b.size >= 15 && Protocol.u8(b, 4) == 0xFF) {
+                    val date = LocalDate.of(2000 + Protocol.u8(b, 1), Protocol.u8(b, 2), Protocol.u8(b, 3))
+                    val d = Daily(Protocol.u32(b, 5), Protocol.u16(b, 9).toLong(), Protocol.u32(b, 11))
+                    if (date == LocalDate.now() && (d.steps > 0 || d.dist > 0)) {
+                        health.daily[date] = d
+                        AppBus.update { it.copy(steps = d.steps, kcal = d.kcal, dist = d.dist) }
+                    }
+                }
+                0x96 -> if (b.size >= 19 && !(Protocol.u8(b, 1) == 0xFF && Protocol.u8(b, 2) == 0xFF)) {
+                    for (off in intArrayOf(3, 11)) {
+                        val ts = Protocol.u32(b, off)
+                        if (ts == 0L) continue
+                        val m = Meas(ts, Protocol.u8(b, off + 4), Protocol.u8(b, off + 5), Protocol.u8(b, off + 6), Protocol.u8(b, off + 7))
+                        health.meas[ts] = m
+                        val ms = (ts - shiftSec()) * 1000
+                        AppBus.update {
+                            var n = it
+                            if (m.hr in 30..220 && ms > n.hrTime) n = n.copy(hr = m.hr, hrTime = ms)
+                            if (m.spo2 in 70..100 && ms > n.spo2Time) n = n.copy(spo2 = m.spo2, spo2Time = ms)
+                            n
+                        }
+                    }
+                }
+                0x95 -> if (b.size >= 15 && !(Protocol.u8(b, 1) == 0xFF && Protocol.u8(b, 2) == 0xFF)) {
+                    health.sleeps.add(SleepRec(Protocol.u32(b, 3), Protocol.u8(b, 7), Protocol.u8(b, 8)))
+                }
+                0xE1 -> if (b.size >= 5) {
+                    val hr = Protocol.u8(b, 1); val sbp = Protocol.u8(b, 2); val dbp = Protocol.u8(b, 3); val sp = Protocol.u8(b, 4)
+                    if (hr in 30..220 || sp in 70..100) {
+                        val nowS = System.currentTimeMillis() / 1000 + shiftSec()
+                        health.meas[nowS] = Meas(nowS, hr, sbp, dbp, sp)
+                        val ms = System.currentTimeMillis()
+                        AppBus.update {
+                            var n = it
+                            if (hr in 30..220) n = n.copy(hr = hr, hrTime = ms)
+                            if (sp in 70..100) n = n.copy(spo2 = sp, spo2Time = ms)
+                            n
+                        }
+                        scheduleFlush(5000)
+                    }
+                    if (phase == 1 && hr in 30..220) endHr()
+                    else if (phase == 2 && sp in 70..100) endSpo2()
+                }
+                0xE4 -> dial.onPacket(b)
+                0x83 -> dial.onSupport(b)
+                0x0D -> sendTime()
+                0x06, 0xBA -> if (b.size >= 2 && Protocol.u8(b, 1) == 0 && Prefs.s.addressOn) sendAddress()
+            }
+        } catch (e: Exception) {
+            AppBus.log("خطا در پردازش: $e")
+        }
+    }
+}
