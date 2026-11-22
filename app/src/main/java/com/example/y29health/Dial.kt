@@ -101,12 +101,12 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
 
     private fun be32(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
 
-    private fun prepare(): Boolean {
+    private fun prepare(forBin: Boolean = false): Boolean {
         val i = info
         if (i == null || mode < 0) { status("اول «خواندن اطلاعات ساعت» را بزن و چند ثانیه صبر کن"); return false }
         if (active) { status("یک انتقال در جریان است"); return false }
         if (!ble.ready) { status("ساعت متصل نیست"); return false }
-        if (mode == 2 || mode == 3) { status("حالت $mode (JPEG/فایل) هنوز پشتیبانی نمی‌شود؛ لاگ را برای من بفرست"); return false }
+        if ((mode == 2 || mode == 3) && !forBin) { status("ساخت واچ‌فیس از عکس برای این ساعت (حالت $mode) هنوز پشتیبانی نمی‌شود. فعلاً فقط فایل‌های کامل واچ‌فیس را نصب کن."); return false }
         var mm = if (i.mtu < 20) 240 else i.mtu
         mm = minOf(mm, ble.mtu - 3)
         if (mm < 40) { status("MTU بلوتوث خیلی کوچک است (${ble.mtu})"); return false }
@@ -132,7 +132,7 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
 
     /** Factory watch-face binary (.bin) as downloaded by Fere Fit. */
     fun sendBin(bin: ByteArray) {
-        if (!prepare()) return
+        if (!prepare(true)) return
         if (isBlockMode()) {
             blockMode = true
             data = bin
@@ -235,6 +235,7 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
     fun onWriteDone() { if (streaming) pumpBlock() }
 
     private fun begin(header: ByteArray) {
+        if (data.size >= 2 && data[0] == 'W'.code.toByte() && data[1] == 'F'.code.toByte()) AppBus.log("فایل واچ‌فیس کامل (WF) شناسایی شد")
         active = true
         idx = 0
         AppBus.update { it.copy(dialProgress = 0f) }

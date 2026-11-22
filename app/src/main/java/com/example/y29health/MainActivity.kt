@@ -110,7 +110,9 @@ class MainActivity : ComponentActivity() {
             val bytes = try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (e: Exception) { null }
             if (bytes == null || bytes.isEmpty()) toast("فایل خوانده نشد")
             else {
-                FaceLibrary.addBin(this, bytes, "فایل ${faces.size + 1} (.bin ${bytes.size / 1024}KB)")
+                val isWf = bytes.size > 2 && bytes[0] == 'W'.code.toByte() && bytes[1] == 'F'.code.toByte()
+                val fid = if (isWf && bytes.size > 0x2a) ((bytes[0x28].toInt() and 0xFF) or ((bytes[0x29].toInt() and 0xFF) shl 8)) else -1
+                FaceLibrary.addBin(this, bytes, if (isWf) "واچ‌فیس WF شماره $fid (${bytes.size / 1024}KB)" else "فایل ${faces.size + 1} (${bytes.size / 1024}KB)")
                 refreshFaces()
                 toast("به کتابخانه اضافه شد؛ از بخش «کتابخانه» نصبش کن")
             }
@@ -434,6 +436,8 @@ class MainActivity : ComponentActivity() {
                 Text("نصب هر واچ‌فیس حدود ۳۰ ثانیه طول می‌کشد و ساعت بعدش خودش ریست می‌شود (عادی است).", style = MaterialTheme.typography.bodySmall)
             }
             Section("۲) ساخت واچ‌فیس از عکس") {
+                if (ui.dialInfo.contains("حالت ارسال=2") || ui.dialInfo.contains("حالت ارسال=3"))
+                    Text("⚠ این ساعت (حالت ۲) هنوز ساخت واچ‌فیس از عکس را پشتیبانی نمی‌شود؛ فعلاً فقط فایل‌های کامل واچ‌فیس (بخش ۳) نصب می‌شوند.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { imagePicker.launch("image/*") }) { Text("انتخاب عکس") }
                 val src = remember(pickedBitmap, rot) { pickedBitmap?.let { rotateBmp(it, rot) } }
                 if (src != null) {
@@ -488,7 +492,7 @@ class MainActivity : ComponentActivity() {
                 }) { Text("ذخیره در کتابخانه") }
             }
             Section("۳) افزودن فایل واچ‌فیس کامل (.bin)") {
-                Text("فایل‌های آماده‌ی واچ‌فیس (فرمت اصلی ساعت). فقط وقتی فایل معتبر داری.", style = MaterialTheme.typography.bodySmall)
+                Text("فایل‌های واچ‌فیس خود Fere Fit (در پوشه‌ی files/watch با پسوند png ولی در واقع فرمت WF). بعد از افزودن، از «کتابخانه» نصبشان کن.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { binPicker.launch("*/*") }) { Text("انتخاب فایل .bin و افزودن به کتابخانه") }
             }
             Section("۴) حذف واچ‌فیس") {

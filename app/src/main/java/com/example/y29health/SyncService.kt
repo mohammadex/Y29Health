@@ -386,7 +386,11 @@ class SyncService : Service() {
                     }
                 }
                 0x95 -> if (b.size >= 15 && !(Protocol.u8(b, 1) == 0xFF && Protocol.u8(b, 2) == 0xFF)) {
-                    health.sleeps.add(SleepRec(Protocol.u32(b, 3), Protocol.u8(b, 7), Protocol.u8(b, 8)))
+                    // each frame holds two stage records: ts(4) minutes(1) type(1)
+                    for (off in intArrayOf(3, 9)) {
+                        val ts = Protocol.u32(b, off)
+                        if (ts > 0) health.sleeps.add(SleepRec(ts, Protocol.u8(b, off + 4), Protocol.u8(b, off + 5)))
+                    }
                 }
                 0xE1 -> if (b.size >= 5) {
                     val hr = Protocol.u8(b, 1); val sbp = Protocol.u8(b, 2); val dbp = Protocol.u8(b, 3); val sp = Protocol.u8(b, 4)
