@@ -110,9 +110,7 @@ class MainActivity : ComponentActivity() {
             val bytes = try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (e: Exception) { null }
             if (bytes == null || bytes.isEmpty()) toast("فایل خوانده نشد")
             else {
-                val isWf = bytes.size > 2 && bytes[0] == 'W'.code.toByte() && bytes[1] == 'F'.code.toByte()
-                val fid = if (isWf && bytes.size > 0x2a) ((bytes[0x28].toInt() and 0xFF) or ((bytes[0x29].toInt() and 0xFF) shl 8)) else -1
-                FaceLibrary.addBin(this, bytes, if (isWf) "واچ‌فیس WF شماره $fid (${bytes.size / 1024}KB)" else "فایل ${faces.size + 1} (${bytes.size / 1024}KB)")
+                FaceLibrary.addBin(this, bytes, "فایل ${faces.size + 1} (.bin ${bytes.size / 1024}KB)")
                 refreshFaces()
                 toast("به کتابخانه اضافه شد؛ از بخش «کتابخانه» نصبش کن")
             }
@@ -436,8 +434,6 @@ class MainActivity : ComponentActivity() {
                 Text("نصب هر واچ‌فیس حدود ۳۰ ثانیه طول می‌کشد و ساعت بعدش خودش ریست می‌شود (عادی است).", style = MaterialTheme.typography.bodySmall)
             }
             Section("۲) ساخت واچ‌فیس از عکس") {
-                if (ui.dialInfo.contains("حالت ارسال=2") || ui.dialInfo.contains("حالت ارسال=3"))
-                    Text("⚠ این ساعت (حالت ۲) هنوز ساخت واچ‌فیس از عکس را پشتیبانی نمی‌شود؛ فعلاً فقط فایل‌های کامل واچ‌فیس (بخش ۳) نصب می‌شوند.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { imagePicker.launch("image/*") }) { Text("انتخاب عکس") }
                 val src = remember(pickedBitmap, rot) { pickedBitmap?.let { rotateBmp(it, rot) } }
                 if (src != null) {
@@ -492,7 +488,7 @@ class MainActivity : ComponentActivity() {
                 }) { Text("ذخیره در کتابخانه") }
             }
             Section("۳) افزودن فایل واچ‌فیس کامل (.bin)") {
-                Text("فایل‌های واچ‌فیس خود Fere Fit (در پوشه‌ی files/watch با پسوند png ولی در واقع فرمت WF). بعد از افزودن، از «کتابخانه» نصبشان کن.", style = MaterialTheme.typography.bodySmall)
+                Text("فایل‌های آماده‌ی واچ‌فیس (فرمت اصلی ساعت). فقط وقتی فایل معتبر داری.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { binPicker.launch("*/*") }) { Text("انتخاب فایل .bin و افزودن به کتابخانه") }
             }
             Section("۴) حذف واچ‌فیس") {
@@ -539,9 +535,23 @@ class MainActivity : ComponentActivity() {
                 SwitchRow("اجرای خودکار بعد از روشن شدن گوشی", st.autoStart) { v -> Prefs.update { it.copy(autoStart = v) } }
                 OutlinedButton(onClick = { batterySettings() }) { Text("جلوگیری از بسته شدن برنامه (باتری)") }
             }
+            Section("ارسال زمان‌بندی‌شده‌ی موقعیت به ساعت") {
+                IntervalChips(listOf(0, 30, 60, 120), st.locMin, 60) { v -> Prefs.update { it.copy(locMin = v) }; resched() }
+                Text("۰ = خاموش. آدرس و قبله هر چند دقیقه یک‌بار به ساعت فرستاده می‌شود.", style = MaterialTheme.typography.bodySmall)
+            }
             Section("پایش سلامت (ضربان و اکسیژن)") {
                 SwitchRow("اندازه‌گیری دوره‌ای", st.monitorOn) { v -> Prefs.update { it.copy(monitorOn = v) }; resched() }
                 IntervalChips(listOf(15, 30, 60, 120), st.monitorMin, 30) { v -> Prefs.update { it.copy(monitorMin = v) }; resched() }
+                Text("روزهای هفته", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("ش" to 5, "ی" to 6, "د" to 0, "س" to 1, "چ" to 2, "پ" to 3, "ج" to 4).forEach { (t, b) ->
+                        FilterChip(selected = (st.monDays shr b) and 1 == 1, onClick = { Prefs.update { it.copy(monDays = it.monDays xor (1 shl b)) }; resched() }, label = { Text(t) })
+                    }
+                }
+                Text("از ساعت", style = MaterialTheme.typography.labelMedium)
+                IntervalChips(listOf(0, 6, 8, 10, 12), st.monFrom, 0, "") { v -> Prefs.update { it.copy(monFrom = v) }; resched() }
+                Text("تا ساعت", style = MaterialTheme.typography.labelMedium)
+                IntervalChips(listOf(18, 20, 22, 24), st.monTo, 24, "") { v -> Prefs.update { it.copy(monTo = v) }; resched() }
                 Text("هر اندازه‌گیری حدود ۵۰ ثانیه طول می‌کشد. ساعت باید به مچ بسته باشد. هرچه فاصله کمتر باشد باتری ساعت بیشتر مصرف می‌شود.", style = MaterialTheme.typography.bodySmall)
             }
             Section("زبان ساعت") {

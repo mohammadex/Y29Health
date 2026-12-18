@@ -12,6 +12,10 @@ data class Settings(
     val weatherOn: Boolean = true,
     val weatherMin: Int = 60,
     val addressOn: Boolean = true,
+    val monDays: Int = 127,
+    val monFrom: Int = 0,
+    val monTo: Int = 24,
+    val locMin: Int = 0,
     val stepGoal: Int = 8000,
     val shiftHours: Double = 0.0,
     val autoStart: Boolean = true,
@@ -37,6 +41,7 @@ object Prefs {
             weatherOn = raw.getBoolean("weatherOn3", true),
             weatherMin = raw.getInt("weatherMin", 60),
             addressOn = raw.getBoolean("addressOn", true),
+            monDays = raw.getInt("monDays", 127), monFrom = raw.getInt("monFrom", 0), monTo = raw.getInt("monTo", 24), locMin = raw.getInt("locMin", 0),
             stepGoal = raw.getInt("stepGoal", 8000),
             shiftHours = raw.getString("shift", "0")?.toDoubleOrNull() ?: 0.0,
             autoStart = raw.getBoolean("autoStart", true),
@@ -56,6 +61,7 @@ object Prefs {
         raw.edit()
             .putInt("syncMin", n.syncMin).putBoolean("monitorOn", n.monitorOn).putInt("monitorMin", n.monitorMin)
             .putBoolean("weatherOn3", n.weatherOn).putInt("weatherMin", n.weatherMin).putBoolean("addressOn", n.addressOn)
+            .putInt("monDays", n.monDays).putInt("monFrom", n.monFrom).putInt("monTo", n.monTo).putInt("locMin", n.locMin)
             .putInt("stepGoal", n.stepGoal).putString("shift", n.shiftHours.toString()).putBoolean("autoStart", n.autoStart).putInt("lang", n.lang)
             .putString("lat", n.lat?.toString()).putString("lon", n.lon?.toString()).putString("mac", n.mac)
             .apply()

@@ -85,38 +85,24 @@ class HealthSync(ctx: Context) {
                 }
             }
 
-            // sleep: consecutive stage records (ts, minutes, type) -> one session with stages
-            val sorted = sleepSnap.distinctBy { it.ts }.sortedBy { it.ts }
-            var cur = ArrayList<SleepRec>()
-            val sessions = ArrayList<List<SleepRec>>()
-            var lastEnd = -1L
-            for (r in sorted) {
-                if (cur.isNotEmpty() && r.ts - lastEnd > 30 * 60) { sessions.add(cur); cur = ArrayList() }
-                cur.add(r); lastEnd = r.ts + r.dur * 60L
-            }
-            if (cur.isNotEmpty()) sessions.add(cur)
-            for (sess in sessions) {
-                val st = Instant.ofEpochSecond(sess.first().ts - shift)
-                val lastR = sess.last()
-                val en = Instant.ofEpochSecond(lastR.ts + lastR.dur * 60L - shift)
-                if (!en.isAfter(st) || en.isAfter(now.plusSeconds(600))) continue
-                val stages = sess.map {
-                    val a1 = Instant.ofEpochSecond(it.ts - shift)
-                    val b1 = Instant.ofEpochSecond(it.ts + maxOf(it.dur, 1) * 60L - shift)
-                    val type = when (it.type) {
-                        1 -> SleepSessionRecord.STAGE_TYPE_LIGHT   // assumed mapping (unverified)
-                        2 -> SleepSessionRecord.STAGE_TYPE_DEEP
-                        3 -> SleepSessionRecord.STAGE_TYPE_AWAKE
-                        else -> SleepSessionRecord.STAGE_TYPE_SLEEPING
-                    }
-                    SleepSessionRecord.Stage(a1, b1, type)
+            var sessStart = -1L
+            var sessEnd = -1L
+            val flushSession = {
+                if (sessStart > 0 && sessEnd > sessStart) {
+                    val st = Instant.ofEpochSecond(sessStart - shift)
+                    val en = Instant.ofEpochSecond(sessEnd - shift)
+                    recs.add(SleepSessionRecord(
+                        startTime = st, startZoneOffset = zone.rules.getOffset(st),
+                        endTime = en, endZoneOffset = zone.rules.getOffset(en),
+                        stages = listOf(SleepSessionRecord.Stage(st, en, SleepSessionRecord.STAGE_TYPE_SLEEPING)),
+                        metadata = Metadata(clientRecordId = "y29-sleep-$sessStart")))
                 }
-                recs.add(SleepSessionRecord(
-                    startTime = st, startZoneOffset = zone.rules.getOffset(st),
-                    endTime = en, endZoneOffset = zone.rules.getOffset(en),
-                    stages = stages,
-                    metadata = Metadata(clientRecordId = "y29-sleep-${sess.first().ts}", clientRecordVersion = lastR.ts)))
             }
+            for (s in sleepSnap.sortedBy { it.ts }) {
+                if (sessStart < 0 || s.ts - sessEnd > 3600) { flushSession(); sessStart = s.ts }
+                sessEnd = s.ts + s.dur * 60L
+            }
+            flushSession()
 
             if (recs.isEmpty()) return@withLock 0
             hc.insert(recs)

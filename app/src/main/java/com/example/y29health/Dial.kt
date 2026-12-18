@@ -11,10 +11,10 @@ import android.os.Handler
 import kotlin.math.roundToInt
 
 data class DialInfo(
-    val dialType: Int, val mtu: Int, val screenW: Int, val screenH: Int, val w: Int, val h: Int, val corner: Int, val rot: Int,
+    val mode: Int, val mtu: Int, val screenW: Int, val screenH: Int, val w: Int, val h: Int, val corner: Int, val rot: Int,
     val jpegW: Int, val jpegH: Int, val jpegMax: Int, val hideDate: Int, val raw: String,
 ) {
-    fun text() = "نوع=$dialType  صفحه=${screenW}×$screenH  تصویر کوچک=${w}×$h  گوشه=$corner  چرخش=$rot°  MTU=$mtu\n" +
+    fun text() = "حالت=$mode  صفحه=${screenW}×$screenH  تصویر کوچک=${w}×$h  گوشه=$corner  چرخش=$rot°  MTU=$mtu\n" +
         "JPEG: ${jpegW}×$jpegH حداکثر $jpegMax بایت  hideDate=$hideDate"
 }
 
@@ -26,9 +26,6 @@ data class DialInfo(
  */
 class DialManager(private val ble: Y29Ble, private val main: Handler) {
     var info: DialInfo? = null
-        private set
-    /** DEVICE_MODE_DIAL: 0 = legacy raw image, 2/3 = jpeg/bin modes, others = "wf_d_s" package. -1 = unknown. */
-    var mode: Int = -1
         private set
     private var data: ByteArray = ByteArray(0)
     private var m = 240      // full packet length
@@ -59,22 +56,7 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
         return f
     }
 
-    fun requestInfo() {
-        ble.send(0x03, 0x00)   // supported functions (contains the dial mode)
-        ble.sendRaw(frame20(0xE4, 0x53, 1, 0))
-    }
-
-    fun onSupport(b: ByteArray) {
-        mode = if (b.size > 12) u8(b, 12) else 0
-        AppBus.log("حالت واچ‌فیس (DEVICE_MODE_DIAL) = $mode  [${hex(b)}]")
-        publishInfo()
-    }
-
-    private fun publishInfo() {
-        val i = info
-        val t = (i?.text() ?: "") + "\nحالت ارسال=" + (if (mode < 0) "نامعلوم" else mode.toString())
-        AppBus.update { it.copy(dialInfo = t) }
-    }
+    fun requestInfo() = ble.sendRaw(frame20(0xE4, 0x53, 1, 0))
     fun requestList() = ble.sendRaw(frame20(0xE4, 0x56, 1, 0))
 
     fun delete(id: String) {
@@ -101,12 +83,11 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
 
     private fun be32(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
 
-    private fun prepare(forBin: Boolean = false): Boolean {
+    private fun prepare(): Boolean {
         val i = info
-        if (i == null || mode < 0) { status("اول «خواندن اطلاعات ساعت» را بزن و چند ثانیه صبر کن"); return false }
+        if (i == null) { status("اول «خواندن اطلاعات ساعت» را بزن"); return false }
         if (active) { status("یک انتقال در جریان است"); return false }
         if (!ble.ready) { status("ساعت متصل نیست"); return false }
-        if ((mode == 2 || mode == 3) && !forBin) { status("ساخت واچ‌فیس از عکس برای این ساعت (حالت $mode) هنوز پشتیبانی نمی‌شود. فعلاً فقط فایل‌های کامل واچ‌فیس را نصب کن."); return false }
         var mm = if (i.mtu < 20) 240 else i.mtu
         mm = minOf(mm, ble.mtu - 3)
         if (mm < 40) { status("MTU بلوتوث خیلی کوچک است (${ble.mtu})"); return false }
@@ -132,7 +113,7 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
 
     /** Factory watch-face binary (.bin) as downloaded by Fere Fit. */
     fun sendBin(bin: ByteArray) {
-        if (!prepare(true)) return
+        if (!prepare()) return
         if (isBlockMode()) {
             blockMode = true
             data = bin
@@ -167,7 +148,7 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
         begin(h)
     }
 
-    fun isBlockMode(): Boolean = mode != 0
+    fun isBlockMode(): Boolean = (info?.mode ?: 0) != 0
 
     /** Block mode custom face: header 21 bytes + 4096-byte blocks. */
     fun sendCustomBin(bin: ByteArray, type: Int, position: Int, color565: ByteArray) {
@@ -235,7 +216,6 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
     fun onWriteDone() { if (streaming) pumpBlock() }
 
     private fun begin(header: ByteArray) {
-        if (data.size >= 2 && data[0] == 'W'.code.toByte() && data[1] == 'F'.code.toByte()) AppBus.log("فایل واچ‌فیس کامل (WF) شناسایی شد")
         active = true
         idx = 0
         AppBus.update { it.copy(dialProgress = 0f) }
@@ -272,12 +252,12 @@ class DialManager(private val ble: Y29Ble, private val main: Handler) {
                 fun g(i: Int, two: Boolean = true): Int = if (two) (if (b.size > i + 1) u16(b, i) else 0) else (if (b.size > i) u8(b, i) else 0)
                 val rotCode = g(19, false)
                 val info2 = DialInfo(
-                    dialType = g(10, false), mtu = g(11), screenW = g(5), screenH = g(7), w = g(13), h = g(15), corner = g(17),
+                    mode = g(10, false), mtu = g(11), screenW = g(5), screenH = g(7), w = g(13), h = g(15), corner = g(17),
                     rot = when (rotCode) { 1 -> 90; 2 -> 180; 3 -> 270; else -> 0 },
                     jpegW = g(20), jpegH = g(22), jpegMax = g(24), hideDate = g(38, false), raw = hex(b),
                 )
                 info = info2
-                publishInfo()
+                AppBus.update { it.copy(dialInfo = info2.text()) }
                 AppBus.log("اطلاعات واچ‌فیس: ${info2.raw}")
             }
             0x56 -> {
@@ -417,27 +397,4 @@ object DialImage {
         c.drawArc(w * 0.1f, h / 2f - w * 0.4f, w * 0.9f, h / 2f + w * 0.4f, -90f, 220f, false, p)
         return bm
     }
-}
-
-
-/** Fere Fit MapOfWatchFaceType: dial_type -> (width, height, corner radius). */
-object DialTable {
-    private val t = mapOf(
-        1 to Triple(240, 240, 120), 2 to Triple(240, 280, 0), 3 to Triple(360, 360, 180), 4 to Triple(450, 450, 225),
-        17 to Triple(240, 283, 0), 18 to Triple(240, 284, 0), 19 to Triple(240, 286, 0), 20 to Triple(240, 296, 0),
-        21 to Triple(320, 390, 0), 32 to Triple(240, 296, 45), 40 to Triple(240, 240, 120), 41 to Triple(466, 466, 233),
-        48 to Triple(360, 360, 180), 49 to Triple(240, 240, 120), 89 to Triple(360, 360, 180), 96 to Triple(296, 240, 60),
-        97 to Triple(240, 284, 40), 98 to Triple(240, 296, 40), 99 to Triple(320, 390, 90), 100 to Triple(466, 466, 233),
-        101 to Triple(410, 502, 90), 102 to Triple(416, 416, 208), 103 to Triple(240, 280, 54), 104 to Triple(240, 296, 60),
-        105 to Triple(360, 360, 180), 106 to Triple(240, 296, 54), 107 to Triple(240, 286, 45), 108 to Triple(320, 172, 20),
-        109 to Triple(320, 358, 10), 110 to Triple(296, 240, 40), 111 to Triple(240, 280, 48), 112 to Triple(240, 240, 120),
-        113 to Triple(240, 240, 14), 114 to Triple(160, 80, 10), 116 to Triple(240, 296, 60), 117 to Triple(320, 48, 90),
-        118 to Triple(320, 375, 88), 119 to Triple(360, 360, 180), 120 to Triple(240, 240, 120), 121 to Triple(240, 240, 120),
-        122 to Triple(280, 282, 52), 124 to Triple(320, 200, 10), 125 to Triple(412, 412, 206), 126 to Triple(296, 240, 30),
-        127 to Triple(172, 320, 25), 128 to Triple(172, 172, 233), 129 to Triple(320, 48, 60), 159 to Triple(296, 240, 40),
-        160 to Triple(320, 172, 20), 161 to Triple(296, 240, 40), 165 to Triple(240, 240, 120), 167 to Triple(120, 240, 40),
-        168 to Triple(240, 240, 120), 170 to Triple(412, 412, 206), 171 to Triple(320, 200, 10), 172 to Triple(240, 296, 40),
-        173 to Triple(240, 120, 44), 175 to Triple(240, 296, 40), 176 to Triple(240, 44, 54), 177 to Triple(296, 240, 40),
-    )
-    fun lookup(dialType: Int): Triple<Int, Int, Int>? = t[dialType]
 }

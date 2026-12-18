@@ -147,18 +147,47 @@ class SyncService : Service() {
     }
 
     // ---------- scheduling ----------
+    // One scheduler, one job at a time, >= 60 s of silence between jobs (watch resets when commands overlap).
+    private var busyUntil = 0L
+    private val lastRun = LongArray(4) // 0 sync, 1 measure, 2 weather, 3 location
+    private val sched = object : Runnable {
+        override fun run() { try { schedTick() } catch (e: Exception) { AppBus.log("زمان‌بند: $e") }; main.postDelayed(this, 30_000) }
+    }
+    private fun inWindow(): Boolean {
+        val c = java.util.Calendar.getInstance(); val s = Prefs.s
+        val dow = (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 // Mon=0 .. Sun=6
+        if ((s.monDays shr dow) and 1 == 0) return false
+        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+        return if (s.monFrom <= s.monTo) h >= s.monFrom && h < s.monTo else h >= s.monFrom || h < s.monTo
+    }
+    private fun schedTick() {
+        if (!ble.ready || dial.busy || phase != 0) return
+        val now = System.currentTimeMillis(); if (now < busyUntil) return
+        val s = Prefs.s
+        fun due(i: Int, min: Int) = min > 0 && now - lastRun[i] >= min * 60_000L
+        when {
+            due(0, s.syncMin) -> { lastRun[0] = now; busyUntil = now + 60_000; runSync() }
+            s.monitorOn && due(1, s.monitorMin) -> { lastRun[1] = now; if (inWindow()) { busyUntil = now + 180_000; measureNow() } }
+            s.weatherOn && due(2, s.weatherMin) -> { lastRun[2] = now; busyUntil = now + 90_000; pushWeather() }
+            due(3, s.locMin) -> { lastRun[3] = now; busyUntil = now + 90_000; sendAddress() }
+        }
+    }
     private fun scheduleTicks() {
-        main.removeCallbacks(syncTick); main.removeCallbacks(monTick); main.removeCallbacks(weatherTick)
-        main.postDelayed(syncTick, Prefs.s.syncMin * 60_000L)
-        if (Prefs.s.monitorOn) main.postDelayed(monTick, Prefs.s.monitorMin * 60_000L)
-        if (Prefs.s.weatherOn) main.postDelayed(weatherTick, Prefs.s.weatherMin * 60_000L)
+        main.removeCallbacks(syncTick); main.removeCallbacks(monTick); main.removeCallbacks(weatherTick); main.removeCallbacks(sched)
+        main.postDelayed(sched, 30_000)
     }
 
     private fun onReady() {
         AppBus.log("ساعت آماده است")
         sendTime()
         runSync()
-        if (Prefs.s.weatherOn) pushWeather()
+        // staggered first runs after (re)connect: measure +5 min, weather +10 min (or full interval if sent recently), location +12 min
+        val now = System.currentTimeMillis(); val s = Prefs.s
+        lastRun[0] = now
+        lastRun[1] = now - s.monitorMin * 60_000L + 5 * 60_000L
+        lastRun[2] = maxOf(Prefs.raw.getLong("lastWx", 0L), now - s.weatherMin * 60_000L + 10 * 60_000L)
+        lastRun[3] = now - s.locMin * 60_000L + 12 * 60_000L
+        busyUntil = now + 90_000
     }
 
     // ---------- actions ----------
@@ -267,6 +296,7 @@ class SyncService : Service() {
     fun pushWeather(testCode: Int? = null) {
         if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
         if (dial.busy) { AppBus.log("انتقال واچ‌فیس در جریان است"); return }
+        if (phase != 0) { AppBus.log("آب‌وهوا: اندازه‌گیری در جریان است؛ بعداً ارسال می‌شود"); return }
         val gap = System.currentTimeMillis() - lastWeatherAt
         if (gap < 60_000) { AppBus.log("آب‌وهوا: حداقل ۶۰ ثانیه بین دو ارسال لازم است (برای جلوگیری از ریست ساعت)"); return }
         lastWeatherAt = System.currentTimeMillis()
@@ -286,6 +316,7 @@ class SyncService : Service() {
                     label = "${r.curTemp}° (امروز ${r.days[0].min}..${r.days[0].max}°)"
                 }
                 ble.sendRaw(frame, before = 3_000, after = 20_000)
+                if (testCode == null) Prefs.raw.edit().putLong("lastWx", System.currentTimeMillis()).apply()
                 AppBus.update { it.copy(weather = label) }
                 AppBus.log("آب‌وهوا ارسال شد: $label")
             } catch (e: Exception) {
@@ -320,20 +351,19 @@ class SyncService : Service() {
 
     fun dialSendImage(bm: android.graphics.Bitmap, rotate: Int, position: Int, color: Int) {
         val i = dial.info
-        if (i == null || dial.mode < 0) { AppBus.update { it.copy(dialStatus = "اول «خواندن اطلاعات ساعت» را بزن و چند ثانیه صبر کن") }; return }
-        val tab = DialTable.lookup(i.dialType)
-        val rw = tab?.first ?: if (i.screenW > 0) i.screenW else 240
-        val rh = tab?.second ?: if (i.screenH > 0) i.screenH else 240
+        if (i == null) { AppBus.update { it.copy(dialStatus = "اول «خواندن اطلاعات ساعت» را بزن") }; return }
         scope.launch {
-            if (dial.mode == 0) {
-                // legacy: raw RGB565 of the full screen size
-                val bytes = withContext(Dispatchers.Default) { DialImage.toRgb565(bm, rw, rh, rotate) }
-                dial.sendImage(bytes, 1, position, DialImage.color565(color))
-            } else {
+            if (dial.isBlockMode()) {
+                val bw = if (i.screenW > 0) i.screenW else 240
+                val bh = if (i.screenH > 0) i.screenH else 240
                 val sw = if (i.w > 0) i.w else 90
                 val sh = if (i.h > 0) i.h else 90
-                val bin = withContext(Dispatchers.Default) { DialImage.customBin(bm, rw, rh, sw, sh, i.corner, rotate) }
+                val bin = withContext(Dispatchers.Default) { DialImage.customBin(bm, bw, bh, sw, sh, i.corner, rotate) }
                 dial.sendCustomBin(bin, 1, position, DialImage.color565(color))
+            } else {
+                if (i.w <= 0 || i.h <= 0) { AppBus.update { it.copy(dialStatus = "اندازه‌ی صفحه نامعلوم است") }; return@launch }
+                val bytes = withContext(Dispatchers.Default) { DialImage.toRgb565(bm, i.w, i.h, rotate) }
+                dial.sendImage(bytes, 1, position, DialImage.color565(color))
             }
         }
     }
@@ -341,8 +371,9 @@ class SyncService : Service() {
     fun dialSendDemo(rotate: Int, position: Int, color: Int) {
         val i = dial.info
         if (i == null) { AppBus.update { it.copy(dialStatus = "اول «خواندن اطلاعات ساعت» را بزن") }; return }
-        val tab = DialTable.lookup(i.dialType)
-        dialSendImage(DialImage.demo(tab?.first ?: 240, tab?.second ?: 240), rotate, position, color)
+        val w = if (i.screenW > 0) i.screenW else if (i.w > 0) i.w else 240
+        val h = if (i.screenH > 0) i.screenH else if (i.h > 0) i.h else 240
+        dialSendImage(DialImage.demo(w, h), rotate, position, color)
     }
 
     fun dialSendBin(bin: ByteArray) { dial.sendBin(bin) }
@@ -386,11 +417,7 @@ class SyncService : Service() {
                     }
                 }
                 0x95 -> if (b.size >= 15 && !(Protocol.u8(b, 1) == 0xFF && Protocol.u8(b, 2) == 0xFF)) {
-                    // each frame holds two stage records: ts(4) minutes(1) type(1)
-                    for (off in intArrayOf(3, 9)) {
-                        val ts = Protocol.u32(b, off)
-                        if (ts > 0) health.sleeps.add(SleepRec(ts, Protocol.u8(b, off + 4), Protocol.u8(b, off + 5)))
-                    }
+                    health.sleeps.add(SleepRec(Protocol.u32(b, 3), Protocol.u8(b, 7), Protocol.u8(b, 8)))
                 }
                 0xE1 -> if (b.size >= 5) {
                     val hr = Protocol.u8(b, 1); val sbp = Protocol.u8(b, 2); val dbp = Protocol.u8(b, 3); val sp = Protocol.u8(b, 4)
@@ -410,7 +437,6 @@ class SyncService : Service() {
                     else if (phase == 2 && sp in 70..100) endSpo2()
                 }
                 0xE4 -> dial.onPacket(b)
-                0x83 -> dial.onSupport(b)
                 0x0D -> sendTime()
                 0x06, 0xBA -> if (b.size >= 2 && Protocol.u8(b, 1) == 0 && Prefs.s.addressOn) sendAddress()
             }
