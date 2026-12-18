@@ -238,12 +238,13 @@ class MainActivity : ComponentActivity() {
     private fun AppTheme(content: @Composable () -> Unit) {
         val dark = isSystemInDarkTheme()
         val ctx = LocalContext.current
-        val C = androidx.compose.ui.graphics.Color
+        fun C(v: Long) = androidx.compose.ui.graphics.Color(v)
+        val white = androidx.compose.ui.graphics.Color.White
         val scheme = darkColorScheme(
-            primary = C(0xFF2D8CFF), onPrimary = C.White, secondary = C(0xFF00E5FF), onSecondary = C(0xFF001018),
+            primary = C(0xFF2D8CFF), onPrimary = white, secondary = C(0xFF00E5FF), onSecondary = C(0xFF001018),
             background = C(0xFF050B1F), onBackground = C(0xFFE8EEFF), surface = C(0xFF081330), onSurface = C(0xFFE8EEFF),
             surfaceVariant = C(0xFF0E1F47), onSurfaceVariant = C(0xFFE8EEFF), secondaryContainer = C(0xFF11285C), onSecondaryContainer = C(0xFFE8EEFF),
-            primaryContainer = C(0xFF0F3A7A), onPrimaryContainer = C.White, errorContainer = C(0xFF5A1530), onErrorContainer = C.White)
+            primaryContainer = C(0xFF0F3A7A), onPrimaryContainer = white, errorContainer = C(0xFF5A1530), onErrorContainer = white)
         MaterialTheme(colorScheme = scheme, content = content)
     }
 
