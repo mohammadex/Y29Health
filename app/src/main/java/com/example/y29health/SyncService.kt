@@ -160,16 +160,25 @@ class SyncService : Service() {
         val h = c.get(java.util.Calendar.HOUR_OF_DAY)
         return if (s.monFrom <= s.monTo) h >= s.monFrom && h < s.monTo else h >= s.monFrom || h < s.monTo
     }
+    private var readyAt = 0L
+    private var wxPending = false
+    private fun slot(period: Int, off: Int): Boolean {
+        if (period <= 0) return false
+        val c = java.util.Calendar.getInstance()
+        return Math.floorMod(c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE) - off, period) == 0
+    }
     private fun schedTick() {
         if (!ble.ready || dial.busy || phase != 0) return
         val now = System.currentTimeMillis(); if (now < busyUntil) return
         val s = Prefs.s
-        fun due(i: Int, min: Int) = min > 0 && now - lastRun[i] >= min * 60_000L
+        fun gate(i: Int) = now - lastRun[i] > 90_000
+        val curMin = java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE)
         when {
-            due(0, s.syncMin) -> { lastRun[0] = now; busyUntil = now + 60_000; runSync() }
-            s.monitorOn && due(1, s.monitorMin) -> { lastRun[1] = now; if (inWindow()) { busyUntil = now + 180_000; measureNow() } }
-            s.weatherOn && due(2, s.weatherMin) -> { lastRun[2] = now; busyUntil = now + 90_000; pushWeather() }
-            due(3, s.locMin) -> { lastRun[3] = now; busyUntil = now + 90_000; sendAddress() }
+            slot(s.syncMin, 0) && gate(0) -> { lastRun[0] = now; busyUntil = now + 60_000; runSync() }
+            s.monitorOn && !Workout.active && slot(s.monitorMin, Slots.MEAS_OFF) && gate(1) -> { lastRun[1] = now; if (inWindow()) { busyUntil = now + 180_000; measureNow() } }
+            s.weatherOn && slot(s.weatherMin, Slots.wxEff(s)) && gate(2) -> { lastRun[2] = now; wxPending = false; busyUntil = now + 90_000; pushWeather() }
+            s.weatherOn && wxPending && now >= readyAt + 180_000 && Slots.far(curMin, Slots.others(s)) -> { lastRun[2] = now; wxPending = false; busyUntil = now + 90_000; pushWeather() }
+            slot(s.locMin, Slots.LOC_OFF) && gate(3) -> { lastRun[3] = now; busyUntil = now + 90_000; sendAddress() }
         }
     }
     private fun scheduleTicks() {
@@ -181,12 +190,9 @@ class SyncService : Service() {
         AppBus.log("ساعت آماده است")
         sendTime()
         runSync()
-        // staggered first runs after (re)connect: measure +5 min, weather +10 min (or full interval if sent recently), location +12 min
-        val now = System.currentTimeMillis(); val s = Prefs.s
-        lastRun[0] = now
-        lastRun[1] = now - s.monitorMin * 60_000L + 5 * 60_000L
-        lastRun[2] = maxOf(Prefs.raw.getLong("lastWx", 0L), now - s.weatherMin * 60_000L + 10 * 60_000L)
-        lastRun[3] = now - s.locMin * 60_000L + 12 * 60_000L
+        val now = System.currentTimeMillis()
+        readyAt = now; lastRun[0] = now
+        wxPending = Prefs.s.weatherOn && now - Prefs.raw.getLong("lastWx", 0L) > Prefs.s.weatherMin * 60_000L
         busyUntil = now + 90_000
     }
 

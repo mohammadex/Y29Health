@@ -16,6 +16,7 @@ data class Settings(
     val monFrom: Int = 0,
     val monTo: Int = 24,
     val locMin: Int = 0,
+    val wxOff: Int = 21,
     val stepGoal: Int = 8000,
     val shiftHours: Double = 0.0,
     val autoStart: Boolean = true,
@@ -41,7 +42,7 @@ object Prefs {
             weatherOn = raw.getBoolean("weatherOn3", true),
             weatherMin = raw.getInt("weatherMin", 60),
             addressOn = raw.getBoolean("addressOn", true),
-            monDays = raw.getInt("monDays", 127), monFrom = raw.getInt("monFrom", 0), monTo = raw.getInt("monTo", 24), locMin = raw.getInt("locMin", 0),
+            monDays = raw.getInt("monDays", 127), monFrom = raw.getInt("monFrom", 0), monTo = raw.getInt("monTo", 24), locMin = raw.getInt("locMin", 0), wxOff = raw.getInt("wxOff", 21),
             stepGoal = raw.getInt("stepGoal", 8000),
             shiftHours = raw.getString("shift", "0")?.toDoubleOrNull() ?: 0.0,
             autoStart = raw.getBoolean("autoStart", true),
@@ -61,7 +62,7 @@ object Prefs {
         raw.edit()
             .putInt("syncMin", n.syncMin).putBoolean("monitorOn", n.monitorOn).putInt("monitorMin", n.monitorMin)
             .putBoolean("weatherOn3", n.weatherOn).putInt("weatherMin", n.weatherMin).putBoolean("addressOn", n.addressOn)
-            .putInt("monDays", n.monDays).putInt("monFrom", n.monFrom).putInt("monTo", n.monTo).putInt("locMin", n.locMin)
+            .putInt("monDays", n.monDays).putInt("monFrom", n.monFrom).putInt("monTo", n.monTo).putInt("locMin", n.locMin).putInt("wxOff", n.wxOff)
             .putInt("stepGoal", n.stepGoal).putString("shift", n.shiftHours.toString()).putBoolean("autoStart", n.autoStart).putInt("lang", n.lang)
             .putString("lat", n.lat?.toString()).putString("lon", n.lon?.toString()).putString("mac", n.mac)
             .apply()
@@ -99,4 +100,17 @@ object AppBus {
         val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
         state.update { it.copy(log = (it.log + "$t $s").takeLast(300)) }
     }
+}
+
+/** Wall-clock slots (minute of hour). Weather is kept >= 3 min away from sync / measurement / location slots. */
+object Slots {
+    const val MEAS_OFF = 7
+    const val LOC_OFF = 11
+    fun mins(period: Int, off: Int): List<Int> =
+        if (period <= 0) emptyList() else if (period >= 60) listOf(off % 60) else (0 until 60 / period).map { (off + it * period) % 60 }
+    fun others(s: Settings): List<Int> =
+        mins(s.syncMin, 0) + (if (s.monitorOn) mins(s.monitorMin, MEAS_OFF) else emptyList()) + mins(s.locMin, LOC_OFF)
+    fun far(m: Int, o: List<Int>): Boolean = o.all { val d = Math.abs(m - it) % 60; minOf(d, 60 - d) >= 3 }
+    fun wxOk(s: Settings, off: Int): Boolean = mins(s.weatherMin, off).all { far(it, others(s)) }
+    fun wxEff(s: Settings): Int = if (wxOk(s, s.wxOff)) s.wxOff else (0 until 60).firstOrNull { wxOk(s, it) } ?: s.wxOff
 }

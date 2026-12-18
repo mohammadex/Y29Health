@@ -25,6 +25,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -236,11 +238,12 @@ class MainActivity : ComponentActivity() {
     private fun AppTheme(content: @Composable () -> Unit) {
         val dark = isSystemInDarkTheme()
         val ctx = LocalContext.current
-        val scheme = when {
-            Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-            dark -> darkColorScheme()
-            else -> lightColorScheme()
-        }
+        val C = androidx.compose.ui.graphics.Color
+        val scheme = darkColorScheme(
+            primary = C(0xFF2D8CFF), onPrimary = C.White, secondary = C(0xFF00E5FF), onSecondary = C(0xFF001018),
+            background = C(0xFF050B1F), onBackground = C(0xFFE8EEFF), surface = C(0xFF081330), onSurface = C(0xFFE8EEFF),
+            surfaceVariant = C(0xFF0E1F47), onSurfaceVariant = C(0xFFE8EEFF), secondaryContainer = C(0xFF11285C), onSecondaryContainer = C(0xFFE8EEFF),
+            primaryContainer = C(0xFF0F3A7A), onPrimaryContainer = C.White, errorContainer = C(0xFF5A1530), onErrorContainer = C.White)
         MaterialTheme(colorScheme = scheme, content = content)
     }
 
@@ -249,8 +252,8 @@ class MainActivity : ComponentActivity() {
         val ui by AppBus.state.collectAsStateWithLifecycle()
         val st by Prefs.flow.collectAsStateWithLifecycle()
         var tab by remember { mutableIntStateOf(0) }
-        val titles = listOf("خانه", "واچ‌فیس", "تنظیمات", "ابزار", "لاگ")
-        val icons = listOf("🏠", "⌚", "⚙️", "🛠", "📜")
+        val titles = listOf("خانه", "واچ‌فیس", "ورزش", "تنظیمات", "ابزار", "لاگ")
+        val icons = listOf("🏠", "⌚", "🏃", "⚙️", "🛠", "📜")
         Scaffold(bottomBar = {
             NavigationBar {
                 titles.forEachIndexed { i, t ->
@@ -262,8 +265,9 @@ class MainActivity : ComponentActivity() {
                 when (tab) {
                     0 -> Dashboard(ui, st)
                     1 -> DialTab(ui)
-                    2 -> SettingsTab(st)
-                    3 -> ToolsTab()
+                    2 -> SportTab()
+                    3 -> SettingsTab(st)
+                    4 -> ToolsTab()
                     else -> LogTab(ui)
                 }
             }
@@ -272,7 +276,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Card(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x3300E5FF)), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 content()
@@ -282,7 +286,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun StatCard(title: String, value: String, sub: String, modifier: Modifier = Modifier) {
-        Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Card(modifier, shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x3300E5FF)), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
             Column(Modifier.padding(16.dp)) {
                 Text(title, style = MaterialTheme.typography.labelLarge)
                 Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -523,6 +527,29 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun SportTab() {
+        val w by Workout.state.collectAsStateWithLifecycle()
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(w) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+        val scope = rememberCoroutineScope()
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Section("ورزش") {
+                val cur = w
+                if (cur == null) {
+                    Text("نوع ورزش را انتخاب کن. پیاده‌روی و اسکیت با GPS گوشی مسافت می‌گیرند.", style = MaterialTheme.typography.bodySmall)
+                    Workout.TYPES.forEachIndexed { i, t -> Button(onClick = { Workout.start(this@MainActivity, i) }, modifier = Modifier.fillMaxWidth()) { Text(t.label) } }
+                } else {
+                    val sec = ((now - cur.startMs) / 1000).coerceAtLeast(0)
+                    Text(Workout.TYPES[cur.type].label, style = MaterialTheme.typography.titleLarge)
+                    Text("%02d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+                    if (Workout.TYPES[cur.type].gps) Text("مسافت: %.2f km".format(cur.distM / 1000), style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { scope.launch { toast(Workout.stop(this@MainActivity)) } }, modifier = Modifier.fillMaxWidth()) { Text("پایان و ذخیره در Health Connect") }
+                }
+            }
+        }
+    }
+
+    @Composable
     private fun SettingsTab(st: Settings) {
         var shiftText by remember { mutableStateOf(st.shiftHours.toString()) }
         Column(
@@ -566,6 +593,8 @@ class MainActivity : ComponentActivity() {
                 Text("⚠ ارسال آب‌وهوا روی چند مورد باعث ریست ساعت شد؛ تا پیدا شدن علت، پیش‌فرض خاموش است.", style = MaterialTheme.typography.bodySmall)
                 SwitchRow("ارسال آب‌وهوا به ساعت", st.weatherOn) { v -> Prefs.update { it.copy(weatherOn = v) }; resched() }
                 IntervalChips(listOf(30, 60, 120, 180), st.weatherMin, 60) { v -> Prefs.update { it.copy(weatherMin = v) }; resched() }
+                Text("دقیقه‌ی ارسال آب‌وهوا (حداقل ۳ دقیقه فاصله با همگام‌سازی و اندازه‌گیری)", style = MaterialTheme.typography.labelMedium)
+                IntervalChips(listOf(2, 5, 9, 12, 17, 21, 25, 28, 33, 39, 43, 47, 52, 57).filter { Slots.wxOk(st, it) }, Slots.wxEff(st), 21, "") { v -> Prefs.update { it.copy(wxOff = v) }; resched() }
                 Text(if (st.lat != null) "مکان: %.3f, %.3f".format(st.lat, st.lon) else "مکان هنوز مشخص نیست", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { refreshLocation() }) { Text("به‌روزرسانی مکان") }
             }

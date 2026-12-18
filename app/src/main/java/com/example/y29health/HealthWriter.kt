@@ -20,6 +20,7 @@ class HealthWriter(private val ctx: Context) {
             HealthPermission.getWritePermission(HeartRateRecord::class),
             HealthPermission.getWritePermission(OxygenSaturationRecord::class),
             HealthPermission.getWritePermission(SleepSessionRecord::class),
+            HealthPermission.getWritePermission(androidx.health.connect.client.records.ExerciseSessionRecord::class),
         )
     }
 
