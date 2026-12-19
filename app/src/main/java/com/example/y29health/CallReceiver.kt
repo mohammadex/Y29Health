@@ -9,7 +9,10 @@ import android.telephony.TelephonyManager
 
 /** Incoming call -> real caller number + contact name to the watch (0x55 frame), like Fere Fit. 1 ringing, 3 answered, 4 ended. */
 class CallReceiver : BroadcastReceiver() {
-    companion object { private var prev = TelephonyManager.EXTRA_STATE_IDLE; private var lastRing = "" }
+    companion object {
+        private var prev = TelephonyManager.EXTRA_STATE_IDLE; private var lastRing = ""
+        @Volatile var outgoing = false; @Volatile var outSent = false; @Volatile var sent = false
+    }
 
     override fun onReceive(ctx: Context, i: Intent) {
         try {
@@ -20,10 +23,12 @@ class CallReceiver : BroadcastReceiver() {
             val svc = SyncService.instance
             when (st) {
                 TelephonyManager.EXTRA_STATE_RINGING -> if (num.isNotEmpty() && num != lastRing) {
-                    lastRing = num; svc?.callEvent(1, num, nameOf(ctx, num))
+                    lastRing = num; sent = true; svc?.callEvent(1, num, nameOf(ctx, num))
                 }
-                TelephonyManager.EXTRA_STATE_OFFHOOK -> if (prev == TelephonyManager.EXTRA_STATE_RINGING) svc?.callEvent(3, lastRing, nameOf(ctx, lastRing))
-                TelephonyManager.EXTRA_STATE_IDLE -> if (prev != TelephonyManager.EXTRA_STATE_IDLE) { svc?.callEvent(4, lastRing, ""); lastRing = "" }
+                TelephonyManager.EXTRA_STATE_OFFHOOK ->
+                    if (prev == TelephonyManager.EXTRA_STATE_RINGING) svc?.callEvent(3, lastRing, nameOf(ctx, lastRing))
+                    else if (prev == TelephonyManager.EXTRA_STATE_IDLE) { outgoing = true; outSent = false } // outgoing call: name comes from the call notification
+                TelephonyManager.EXTRA_STATE_IDLE -> if (prev != TelephonyManager.EXTRA_STATE_IDLE) { if (sent) svc?.callEvent(4, lastRing, ""); sent = false; outgoing = false; outSent = false; lastRing = "" }
             }
             prev = st
         } catch (e: Exception) { AppBus.log("تماس: $e") }

@@ -23,7 +23,12 @@ class Notifier : NotificationListenerService() {
             val now = System.currentTimeMillis()
             val isCall = n.category == Notification.CATEGORY_CALL || pkg in CALL_PKGS
             if (isCall) AppBus.log("اعلان تماس دیده شد: $pkg — «$title» (تماس=${s.callOn})")
-            if (isCall) return // calls are sent by CallReceiver with the real number and name
+            if (isCall) { // incoming calls are sent by CallReceiver; outgoing: send the contact name from the call notification (experimental)
+                if (s.callOn && CallReceiver.outgoing && !CallReceiver.outSent && title.isNotBlank()) {
+                    CallReceiver.outSent = true; CallReceiver.sent = true; svc.callEvent(3, "", title.take(16))
+                }
+                return
+            }
             if (!s.noticeOn || pkg !in s.noticeApps.split(',')) return
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
             val text = (if (body.isBlank()) title else "$title: $body").take(60)
