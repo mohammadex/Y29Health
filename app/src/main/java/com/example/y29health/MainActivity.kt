@@ -680,7 +680,7 @@ class MainActivity : ComponentActivity() {
                 Text("تست نوع پیام (۹ تا ۱۷ را هنوز نزده‌ای؛ نتیجه را بگو)", style = MaterialTheme.typography.bodySmall)
                 IntervalChips(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17), -1, -1, "") { v -> SyncService.instance?.notice(v, "تست $v") }
                 OutlinedButton(onClick = {
-                    androidx.core.app.ActivityCompat.requestPermissions(this@MainActivity, arrayOf(android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_CONTACTS), 78)
+                    androidx.core.app.ActivityCompat.requestPermissions(this@MainActivity, arrayOf(android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.PROCESS_OUTGOING_CALLS), 78)
                 }) { Text("مجوز تماس و مخاطبین (برای نمایش نام تماس‌گیرنده)") }
                 Text("تست تماس (نام «علی» روی ساعت می‌ماند تا تماس بعدی)", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

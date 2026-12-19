@@ -18,6 +18,12 @@ class CallReceiver : BroadcastReceiver() {
         try {
             Prefs.init(ctx.applicationContext)
             if (!Prefs.s.callOn) return
+            if (i.action == Intent.ACTION_NEW_OUTGOING_CALL) { // fires BEFORE the call is placed, so the watch already has the name when its call screen opens
+                val n = i.getStringExtra(Intent.EXTRA_PHONE_NUMBER) ?: return
+                lastRing = n; sent = true; outSent = true
+                AppBus.log("تماس خروجی: $n")
+                SyncService.instance?.callEvent(1, n, nameOf(ctx, n)); return
+            }
             val st = i.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
             val num = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) ?: ""
             val svc = SyncService.instance
