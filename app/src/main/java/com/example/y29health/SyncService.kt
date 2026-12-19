@@ -358,6 +358,30 @@ class SyncService : Service() {
         busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
         AppBus.log("اعلان به ساعت: نوع $type — $text")
     }
+    /** Day totals that survive a watch reset: when the watch counter drops, the last value is added to a stored base (UI only; Health Connect logic is separate). */
+    private fun dayTotals(d: Daily): Daily {
+        val key = "ui_${LocalDate.now()}"
+        val p = Prefs.raw.getString(key, null)?.split(",")?.map { it.toLongOrNull() ?: 0L } ?: emptyList()
+        fun g(i: Int) = p.getOrElse(i) { 0L }
+        var bs = g(0); var bk = g(1); var bd = g(2)
+        if (d.steps < g(3)) { bs += g(3); bk += g(4); bd += g(5) }
+        Prefs.raw.edit().putString(key, "$bs,$bk,$bd,${d.steps},${d.kcal},${d.dist}").apply()
+        return Daily(bs + d.steps, bk + d.kcal, bd + d.dist)
+    }
+    /** B5 <altitude m, 2 bytes BE> <pressure Pa, 3 bytes BE> (from FreeFitDevice.setAltitudeInfo). Effect on the watch is untested. */
+    fun sendAltitude(alt: Int, pa: Int) {
+        if (!ble.ready || dial.busy || phase != 0) return
+        ble.sendRaw(byteArrayOf(0xB5.toByte(), (alt shr 8).toByte(), alt.toByte(), (pa shr 16).toByte(), (pa shr 8).toByte(), pa.toByte()))
+        busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
+    }
+    private val sleepAll = HashMap<Long, SleepRec>()
+    /** Sleep of the last 24 h from the watch's 0x95 records. Stage meaning is ASSUMED (1 light, 2 deep, 3 awake). */
+    private fun updateSleepUi() {
+        val nowS = System.currentTimeMillis() / 1000 + shiftSec()
+        val rs = sleepAll.values.filter { it.ts in (nowS - 86400)..(nowS + 3600) }
+        val deep = rs.filter { it.type == 2 }.sumOf { it.dur }; val light = rs.filter { it.type == 1 }.sumOf { it.dur }
+        AppBus.update { it.copy(sleepMin = deep + light, sleepDeep = deep, sleepLight = light) }
+    }
     fun callEvent(type: Int, number: String, name: String) {
         if (!ble.ready || dial.busy) { AppBus.log("تماس ارسال نشد (ساعت آماده نیست)"); return }
         val fr = Protocol.callFrame(type, number, name)
@@ -423,7 +447,7 @@ class SyncService : Service() {
                 0xB2, 0xB3 -> if (b.size >= 12 && Protocol.u8(b, 1) == 1) {
                     val d = Daily(Protocol.u32(b, 2), Protocol.u16(b, 6).toLong(), Protocol.u32(b, 8))
                     health.daily[LocalDate.now()] = d
-                    AppBus.update { it.copy(steps = d.steps, kcal = d.kcal, dist = d.dist) }
+                    val t = dayTotals(d); AppBus.update { it.copy(steps = t.steps, kcal = t.kcal, dist = t.dist) }
                     scheduleFlush()
                 }
                 0x93 -> if (b.size >= 15 && Protocol.u8(b, 4) == 0xFF) {
@@ -431,7 +455,7 @@ class SyncService : Service() {
                     val d = Daily(Protocol.u32(b, 5), Protocol.u16(b, 9).toLong(), Protocol.u32(b, 11))
                     if (date == LocalDate.now() && (d.steps > 0 || d.dist > 0)) {
                         health.daily[date] = d
-                        AppBus.update { it.copy(steps = d.steps, kcal = d.kcal, dist = d.dist) }
+                        val t = dayTotals(d); AppBus.update { it.copy(steps = t.steps, kcal = t.kcal, dist = t.dist) }
                     }
                 }
                 0x96 -> if (b.size >= 19 && !(Protocol.u8(b, 1) == 0xFF && Protocol.u8(b, 2) == 0xFF)) {
@@ -450,7 +474,12 @@ class SyncService : Service() {
                     }
                 }
                 0x95 -> if (b.size >= 15 && !(Protocol.u8(b, 1) == 0xFF && Protocol.u8(b, 2) == 0xFF)) {
-                    health.sleeps.add(SleepRec(Protocol.u32(b, 3), Protocol.u8(b, 7), Protocol.u8(b, 8)))
+                    // a 0x95 frame carries two 6-byte records (ts4, minutes, type) at offsets 3 and 9
+                    for (o in intArrayOf(3, 9)) {
+                        val ts = Protocol.u32(b, o)
+                        if (ts > 0 && o + 5 < b.size) { val r = SleepRec(ts, Protocol.u8(b, o + 4), Protocol.u8(b, o + 5)); health.sleeps.add(r); sleepAll[ts] = r }
+                    }
+                    updateSleepUi()
                 }
                 0xE1 -> if (b.size >= 5) {
                     val hr = Protocol.u8(b, 1); val sbp = Protocol.u8(b, 2); val dbp = Protocol.u8(b, 3); val sp = Protocol.u8(b, 4)

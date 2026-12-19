@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.y29health"
         minSdk = 26
         targetSdk = 34
-        versionCode = 22
-        versionName = "1.6.3"
+        versionCode = 24
+        versionName = "1.8"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

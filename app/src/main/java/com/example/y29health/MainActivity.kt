@@ -397,6 +397,12 @@ class MainActivity : ComponentActivity() {
                 Tile("🏃", "ورزش", Modifier.weight(1f)) { go(3, "sport") }
                 Tile("⚙️", "تنظیمات", Modifier.weight(1f)) { go(3, "settings") }
             }
+            Section("😴 خواب (۲۴ ساعت اخیر)") {
+                if (ui.sleepMin > 0) {
+                    Text("${ui.sleepMin / 60} ساعت و ${ui.sleepMin % 60} دقیقه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("سبک ${ui.sleepLight} دقیقه  •  عمیق ${ui.sleepDeep} دقیقه (برچسب مرحله‌ها هنوز تأیید نشده)", style = MaterialTheme.typography.bodySmall)
+                } else Text("داده‌ای نیست (بعد از همگام‌سازی نمایش داده می‌شود)", style = MaterialTheme.typography.bodySmall)
+            }
             Section("👟 فعالیت امروز") {
                 Text("${ui.steps}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("قدم  •  هدف ${st.stepGoal}", style = MaterialTheme.typography.bodySmall)
@@ -433,6 +439,12 @@ class MainActivity : ComponentActivity() {
             Text("سلامت امروز", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Section("👟 قدم‌ها") {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { StepRing(ui.steps, st.stepGoal) }
+            }
+            Section("😴 خواب (۲۴ ساعت اخیر)") {
+                if (ui.sleepMin > 0) {
+                    Text("${ui.sleepMin / 60} ساعت و ${ui.sleepMin % 60} دقیقه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("سبک ${ui.sleepLight} دقیقه  •  عمیق ${ui.sleepDeep} دقیقه", style = MaterialTheme.typography.bodySmall)
+                } else Text("داده‌ای نیست", style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("🔥 کالری", "${ui.kcal}", "کیلوکالری", Modifier.weight(1f))
@@ -644,6 +656,8 @@ class MainActivity : ComponentActivity() {
                     Text(Workout.TYPES[cur.type].label, style = MaterialTheme.typography.titleLarge)
                     Text("%02d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
                     if (Workout.TYPES[cur.type].gps) Text("مسافت: %.2f km".format(cur.distM / 1000), style = MaterialTheme.typography.titleMedium)
+                    val alt by Altimeter.alt.collectAsStateWithLifecycle()
+                    alt?.let { Text("ارتفاع (فشارسنج): %.0f m".format(it), style = MaterialTheme.typography.titleMedium) }
                     Button(onClick = { scope.launch { toast(Workout.stop(this@MainActivity)) } }, modifier = Modifier.fillMaxWidth()) { Text("پایان و ذخیره در Health Connect") }
                 }
             }

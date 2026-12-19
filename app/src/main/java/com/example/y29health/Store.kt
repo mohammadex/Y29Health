@@ -73,6 +73,9 @@ object Prefs {
 }
 
 data class UiState(
+    val sleepMin: Int = 0,
+    val sleepDeep: Int = 0,
+    val sleepLight: Int = 0,
     val status: String = "متوقف",
     val connected: Boolean = false,
     val running: Boolean = false,

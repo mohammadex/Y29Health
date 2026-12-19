@@ -40,6 +40,7 @@ object Workout {
     @SuppressLint("MissingPermission")
     fun start(ctx: Context, type: Int) {
         last = null; state.value = WState(type, System.currentTimeMillis())
+        if (TYPES[type].gps) Altimeter.start(ctx)
         AppBus.log("ورزش شروع شد: ${TYPES[type].label}")
         if (TYPES[type].gps) try {
             lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -49,6 +50,7 @@ object Workout {
 
     suspend fun stop(ctx: Context): String {
         try { lm?.removeUpdates(ls) } catch (_: Exception) {}
+        Altimeter.stop()
         val s = state.value ?: return "ورزشی در جریان نیست"
         state.value = null
         val st = Instant.ofEpochMilli(s.startMs); val en = Instant.now()
