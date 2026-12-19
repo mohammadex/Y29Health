@@ -259,9 +259,9 @@ class MainActivity : ComponentActivity() {
         androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
         val titles = listOf("خانه", "آمار", "دستگاه", "بیشتر")
         val icons = listOf("🏠", "📊", "⌚", "⋯")
-        val C = androidx.compose.ui.graphics.Color
+        fun C(v: Long) = androidx.compose.ui.graphics.Color(v)
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C(0xFF0B1E4D), C(0xFF050B1F))))) {
-            Scaffold(containerColor = C.Transparent, bottomBar = {
+            Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, bottomBar = {
                 NavigationBar(containerColor = C(0xFF081330)) {
                     titles.forEachIndexed { i, t ->
                         NavigationBarItem(selected = tab == i, onClick = { tab = i; sub = null }, icon = { Text(icons[i]) }, label = { Text(t) })
@@ -346,7 +346,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun WatchHero(ui: UiState) {
-        val C = androidx.compose.ui.graphics.Color
+        fun C(v: Long) = androidx.compose.ui.graphics.Color(v)
         var t by remember { androidx.compose.runtime.mutableStateOf("") }
         LaunchedEffect(Unit) { while (true) { t = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date()); kotlinx.coroutines.delay(15000) } }
         Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
