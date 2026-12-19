@@ -1,0 +1,36 @@
+package com.example.y29health
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.ContactsContract
+import android.telephony.TelephonyManager
+
+/** Incoming call -> real caller number + contact name to the watch (0x55 frame), like Fere Fit. 1 ringing, 3 answered, 4 ended. */
+class CallReceiver : BroadcastReceiver() {
+    companion object { private var prev = TelephonyManager.EXTRA_STATE_IDLE; private var lastRing = "" }
+
+    override fun onReceive(ctx: Context, i: Intent) {
+        try {
+            Prefs.init(ctx.applicationContext)
+            if (!Prefs.s.callOn) return
+            val st = i.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+            val num = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) ?: ""
+            val svc = SyncService.instance
+            when (st) {
+                TelephonyManager.EXTRA_STATE_RINGING -> if (num.isNotEmpty() && num != lastRing) {
+                    lastRing = num; svc?.callEvent(1, num, nameOf(ctx, num))
+                }
+                TelephonyManager.EXTRA_STATE_OFFHOOK -> if (prev == TelephonyManager.EXTRA_STATE_RINGING) svc?.callEvent(3, lastRing, nameOf(ctx, lastRing))
+                TelephonyManager.EXTRA_STATE_IDLE -> if (prev != TelephonyManager.EXTRA_STATE_IDLE) { svc?.callEvent(4, lastRing, ""); lastRing = "" }
+            }
+            prev = st
+        } catch (e: Exception) { AppBus.log("تماس: $e") }
+    }
+
+    private fun nameOf(ctx: Context, num: String): String = try {
+        ctx.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(num)),
+            arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) ?: "" else "" } ?: ""
+    } catch (e: Exception) { "" }
+}

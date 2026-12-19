@@ -664,7 +664,7 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { batterySettings() }) { Text("جلوگیری از بسته شدن برنامه (باتری)") }
             }
             Section("اعلان‌ها و تماس روی ساعت") {
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("نمایش تماس ورودی (با نام مخاطب)", Modifier.weight(1f)); Switch(checked = st.callOn, onCheckedChange = { v -> Prefs.update { it.copy(callOn = v) } }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("ارسال نام و شماره‌ی تماس‌گیرنده به ساعت", Modifier.weight(1f)); Switch(checked = st.callOn, onCheckedChange = { v -> Prefs.update { it.copy(callOn = v) } }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("ارسال اعلان برنامه‌ها", Modifier.weight(1f)); Switch(checked = st.noticeOn, onCheckedChange = { v -> Prefs.update { it.copy(noticeOn = v) } }) }
                 val sel = st.noticeApps.split(',').filter { it.isNotEmpty() }.toSet()
                 var pick by remember { mutableStateOf(false) }
@@ -679,7 +679,10 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("دسترسی به اعلان‌ها (یک‌بار فعال کن)") }
                 Text("تست نوع پیام (۹ تا ۱۷ را هنوز نزده‌ای؛ نتیجه را بگو)", style = MaterialTheme.typography.bodySmall)
                 IntervalChips(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17), -1, -1, "") { v -> SyncService.instance?.notice(v, "تست $v") }
-                Text("تست تماس: ورودی / پاسخ / پایان", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = {
+                    androidx.core.app.ActivityCompat.requestPermissions(this@MainActivity, arrayOf(android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_CONTACTS), 78)
+                }) { Text("مجوز تماس و مخاطبین (برای نمایش نام تماس‌گیرنده)") }
+                Text("تست تماس (نام «علی» روی ساعت می‌ماند تا تماس بعدی)", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { SyncService.instance?.callEvent(1, "09120000000", "علی") }) { Text("ورودی") }
                     OutlinedButton(onClick = { SyncService.instance?.callEvent(3, "09120000000", "علی") }) { Text("پاسخ") }

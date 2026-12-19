@@ -360,9 +360,23 @@ class SyncService : Service() {
     }
     fun callEvent(type: Int, number: String, name: String) {
         if (!ble.ready || dial.busy) { AppBus.log("تماس ارسال نشد (ساعت آماده نیست)"); return }
-        ble.sendRaw(Protocol.callFrame(type, number, name))
+        val fr = Protocol.callFrame(type, number, name)
+        if (ble.writeDirect(fr)) AppBus.log("→ " + fr.joinToString(" ") { "%02X".format(it) }) else ble.sendRaw(fr)
         busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 30_000)
         AppBus.log("تماس به ساعت: نوع $type — $name $number")
+    }
+    fun syncContacts(max: Int) {
+        if (!ble.ready || dial.busy) { AppBus.log("ساعت آماده نیست"); return }
+        Thread {
+            try {
+                val e = ContactSync.read(this, max); val fr = ContactSync.frames(e)
+                main.post {
+                    busyUntil = maxOf(busyUntil, System.currentTimeMillis() + fr.size * 450L + 60_000)
+                    AppBus.log("همگام‌سازی مخاطبین: ${e.size} ورودی، ${fr.size} فریم")
+                    fr.forEach { ble.sendRaw(it) }
+                }
+            } catch (ex: Exception) { AppBus.log("مخاطبین: $ex") }
+        }.start()
     }
     fun dialInfo() { if (ble.ready) dial.requestInfo() else AppBus.log("ساعت متصل نیست") }
     fun dialList() { if (ble.ready) dial.requestList() else AppBus.log("ساعت متصل نیست") }

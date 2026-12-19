@@ -23,13 +23,7 @@ class Notifier : NotificationListenerService() {
             val now = System.currentTimeMillis()
             val isCall = n.category == Notification.CATEGORY_CALL || pkg in CALL_PKGS
             if (isCall) AppBus.log("اعلان تماس دیده شد: $pkg — «$title» (تماس=${s.callOn})")
-            if (isCall) {
-                if (!s.callOn || title.isBlank()) return
-                if (title == lastKey && now - lastAt < 60_000) return
-                lastKey = title; lastAt = now
-                // the 0x55 call frame showed nothing on this watch (user test), so a call is shown as a generic notification
-                svc.notice(4, "تماس از " + title.take(30)); return
-            }
+            if (isCall) return // calls are sent by CallReceiver with the real number and name
             if (!s.noticeOn || pkg !in s.noticeApps.split(',')) return
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
             val text = (if (body.isBlank()) title else "$title: $body").take(60)

@@ -126,7 +126,7 @@ object Protocol {
 
     /** Call frame (FreeFitDevice.sendCall): 55 <type> <len> number <len> name. Types: 1 incoming, 3 answered, 4 ended. */
     fun callFrame(type: Int, number: String, name: String): ByteArray {
-        val n = number.take(20).toByteArray(Charsets.UTF_8); val m = name.take(24).toByteArray(Charsets.UTF_8)
+        val n = number.take(20).toByteArray(Charsets.UTF_8); val m = name.take(16).toByteArray(Charsets.UTF_8)
         return byteArrayOf(0x55, type.toByte(), n.size.toByte()) + n + byteArrayOf(m.size.toByte()) + m
     }
     /** Icon type on the watch (tested by the user): 1 SMS, 2 WeChat, 3 QQ, 4 generic, 5 Facebook, 6 Twitter, 7 WhatsApp, 8 LinkedIn, 9 Skype, 11 KakaoTalk, 14 Zalo, 15 Messenger; 10/12/13/16/17/18 generic. */
