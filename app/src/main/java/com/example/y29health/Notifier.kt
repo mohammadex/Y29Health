@@ -6,6 +6,10 @@ import android.service.notification.StatusBarNotification
 
 /** Forwards chosen apps' notifications and incoming-call notifications (title = contact name) to the watch. */
 class Notifier : NotificationListenerService() {
+    companion object {
+        val CALL_PKGS = setOf("com.android.incallui", "com.samsung.android.incallui", "com.google.android.dialer", "com.android.server.telecom", "com.samsung.android.dialer")
+    }
+    override fun onListenerConnected() { AppBus.log("دسترسی اعلان‌ها فعال است") }
     private var lastKey = ""
     private var lastAt = 0L
 
@@ -17,7 +21,9 @@ class Notifier : NotificationListenerService() {
             val title = n.extras.getString("android.title") ?: ""
             val body = n.extras.getCharSequence("android.text")?.toString() ?: ""
             val now = System.currentTimeMillis()
-            if (n.category == Notification.CATEGORY_CALL) {
+            val isCall = n.category == Notification.CATEGORY_CALL || pkg in CALL_PKGS
+            if (isCall) AppBus.log("اعلان تماس دیده شد: $pkg — «$title» (تماس=${s.callOn})")
+            if (isCall) {
                 if (!s.callOn || title.isBlank()) return
                 if (title == lastKey && now - lastAt < 60_000) return
                 lastKey = title; lastAt = now

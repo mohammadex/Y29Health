@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
         val icons = listOf("🏠", "📊", "⌚", "⋯")
         fun C(v: Long) = androidx.compose.ui.graphics.Color(v)
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C(0xFF0B1E4D), C(0xFF050B1F))))) {
-            Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, bottomBar = {
+            Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, bottomBar = {
                 NavigationBar(containerColor = C(0xFF081330)) {
                     titles.forEachIndexed { i, t ->
                         NavigationBarItem(selected = tab == i, onClick = { tab = i; sub = null }, icon = { Text(icons[i]) }, label = { Text(t) })
@@ -357,8 +357,8 @@ class MainActivity : ComponentActivity() {
             }
             Box(Modifier.size(150.dp).clip(CircleShape).background(C(0xFF000000)).border(2.dp, C(0xFF1B3A7A), CircleShape), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(t, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                    Text(if (ui.battery >= 0) "🔋 ${ui.battery}%" else "—", style = MaterialTheme.typography.bodyMedium)
+                    Text(t, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
+                    Text(if (ui.battery >= 0) "🔋 ${ui.battery}%" else "—", style = MaterialTheme.typography.bodyMedium, color = androidx.compose.ui.graphics.Color.White)
                 }
             }
         }
