@@ -129,12 +129,16 @@ object Protocol {
         val n = number.take(20).toByteArray(Charsets.UTF_8); val m = name.take(24).toByteArray(Charsets.UTF_8)
         return byteArrayOf(0x55, type.toByte(), n.size.toByte()) + n + byteArrayOf(m.size.toByte()) + m
     }
-    /** Icon type on the watch (tested by the user): 1 SMS, 2 WeChat, 3 QQ, 4 generic, 5 Facebook, 6 Twitter, 7 WhatsApp, 8 LinkedIn. */
+    /** Icon type on the watch (tested by the user): 1 SMS, 2 WeChat, 3 QQ, 4 generic, 5 Facebook, 6 Twitter, 7 WhatsApp, 8 LinkedIn, 9 Skype, 11 KakaoTalk, 14 Zalo, 15 Messenger; 10/12/13/16/17/18 generic. */
     fun noticeType(pkg: String): Int = when (pkg) {
         "com.whatsapp", "com.whatsapp.w4b" -> 7
         "com.tencent.mm" -> 2
         "com.tencent.mobileqq" -> 3
-        "com.facebook.katana", "com.facebook.orca" -> 5
+        "com.facebook.katana" -> 5
+        "com.skype.raider", "com.skype.m2" -> 9
+        "com.kakao.talk" -> 11
+        "com.zing.zalo" -> 14
+        "com.facebook.orca" -> 15
         "com.twitter.android" -> 6
         "com.linkedin.android" -> 8
         "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging" -> 1

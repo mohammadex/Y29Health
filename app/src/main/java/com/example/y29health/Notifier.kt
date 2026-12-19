@@ -21,8 +21,8 @@ class Notifier : NotificationListenerService() {
                 if (!s.callOn || title.isBlank()) return
                 if (title == lastKey && now - lastAt < 60_000) return
                 lastKey = title; lastAt = now
-                val isNum = title.all { it.isDigit() || it in "+ -()" }
-                svc.callEvent(1, if (isNum) title else "", if (isNum) "" else title); return
+                // the 0x55 call frame showed nothing on this watch (user test), so a call is shown as a generic notification
+                svc.notice(4, "تماس از " + title.take(30)); return
             }
             if (!s.noticeOn || pkg !in s.noticeApps.split(',')) return
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -38,7 +38,7 @@ class Notifier : NotificationListenerService() {
         try {
             Prefs.init(applicationContext)
             if (sbn.notification?.category == Notification.CATEGORY_CALL && Prefs.s.callOn && lastKey.isNotEmpty()) {
-                lastKey = ""; SyncService.instance?.callEvent(4, "", "")
+                lastKey = ""
             }
         } catch (e: Exception) { AppBus.log("اعلان: $e") }
     }
