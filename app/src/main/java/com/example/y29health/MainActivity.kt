@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -253,23 +255,38 @@ class MainActivity : ComponentActivity() {
         val ui by AppBus.state.collectAsStateWithLifecycle()
         val st by Prefs.flow.collectAsStateWithLifecycle()
         var tab by remember { mutableIntStateOf(0) }
-        val titles = listOf("خانه", "واچ‌فیس", "ورزش", "تنظیمات", "ابزار", "لاگ")
-        val icons = listOf("🏠", "⌚", "🏃", "⚙️", "🛠", "📜")
-        Scaffold(bottomBar = {
-            NavigationBar {
-                titles.forEachIndexed { i, t ->
-                    NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icons[i]) }, label = { Text(t) })
+        var sub by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
+        val titles = listOf("خانه", "آمار", "دستگاه", "بیشتر")
+        val icons = listOf("🏠", "📊", "⌚", "⋯")
+        val C = androidx.compose.ui.graphics.Color
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C(0xFF0B1E4D), C(0xFF050B1F))))) {
+            Scaffold(containerColor = C.Transparent, bottomBar = {
+                NavigationBar(containerColor = C(0xFF081330)) {
+                    titles.forEachIndexed { i, t ->
+                        NavigationBarItem(selected = tab == i, onClick = { tab = i; sub = null }, icon = { Text(icons[i]) }, label = { Text(t) })
+                    }
                 }
-            }
-        }) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize()) {
-                when (tab) {
-                    0 -> Dashboard(ui, st)
-                    1 -> DialTab(ui)
-                    2 -> SportTab()
-                    3 -> SettingsTab(st)
-                    4 -> ToolsTab()
-                    else -> LogTab(ui)
+            }) { pad ->
+                Box(Modifier.padding(pad).fillMaxSize()) {
+                    when (tab) {
+                        0 -> Dashboard(ui, st) { t, sb -> tab = t; sub = sb }
+                        1 -> StatsTab(ui, st)
+                        2 -> Column(Modifier.fillMaxSize()) { Box(Modifier.padding(12.dp)) { DeviceHeader(ui) }; Box(Modifier.weight(1f)) { DialTab(ui) } }
+                        else -> when (sub) {
+                            "sport" -> SubScreen("ورزش", { sub = null }) { SportTab() }
+                            "settings" -> SubScreen("تنظیمات", { sub = null }) { SettingsTab(st) }
+                            "tools" -> SubScreen("ابزار", { sub = null }) { ToolsTab() }
+                            "log" -> SubScreen("لاگ", { sub = null }) { LogTab(ui) }
+                            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("بیشتر", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                MoreRow("🏃", "ورزش (پیاده‌روی، خانه، اسکیت)") { sub = "sport" }
+                                MoreRow("⚙️", "تنظیمات") { sub = "settings" }
+                                MoreRow("🛠", "ابزار") { sub = "tools" }
+                                MoreRow("📜", "لاگ") { sub = "log" }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -328,42 +345,67 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Dashboard(ui: UiState, st: Settings) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Y29 Health Bridge", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
-                containerColor = if (ui.connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (ui.connected) "ساعت متصل است" else "ساعت متصل نیست", fontWeight = FontWeight.Bold)
-                        Text(ui.status, style = MaterialTheme.typography.bodySmall)
-                        if (ui.battery >= 0) Text("باتری ساعت: ${ui.battery}٪", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("پس‌زمینه", style = MaterialTheme.typography.labelSmall)
-                        Switch(checked = ui.running, onCheckedChange = { if (it) ensureAndStart() else stopSvc() })
-                    }
+    private fun WatchHero(ui: UiState) {
+        val C = androidx.compose.ui.graphics.Color
+        var t by remember { androidx.compose.runtime.mutableStateOf("") }
+        LaunchedEffect(Unit) { while (true) { t = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date()); kotlinx.coroutines.delay(15000) } }
+        Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(230.dp)) {
+                val r = size.minDimension / 2
+                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(C(0x6600E5FF), C(0x002D8CFF))), radius = r)
+                drawCircle(androidx.compose.ui.graphics.Brush.sweepGradient(listOf(C(0xFF00E5FF), C(0xFF2D8CFF), C(0xFF7A3DFF), C(0xFF00E5FF))), radius = r * 0.8f, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
+            }
+            Box(Modifier.size(150.dp).clip(CircleShape).background(C(0xFF000000)).border(2.dp, C(0xFF1B3A7A), CircleShape), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(t, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text(if (ui.battery >= 0) "🔋 ${ui.battery}%" else "—", style = MaterialTheme.typography.bodyMedium)
                 }
             }
+        }
+    }
 
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    StepRing(ui.steps, st.stepGoal)
-                    Spacer(Modifier.height(8.dp))
-                    Text("مسافت ${"%.2f".format(ui.dist / 1000.0)} کیلومتر  •  ${ui.kcal} کیلوکالری", style = MaterialTheme.typography.bodyMedium)
-                    Text("قدم‌ها به‌صورت لحظه‌ای از ساعت دریافت می‌شوند", style = MaterialTheme.typography.bodySmall)
-                }
+    @Composable
+    private fun Tile(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+        Card(modifier.clickable { onClick() }, shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x3300E5FF)),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(icon, style = MaterialTheme.typography.headlineSmall); Text(label, style = MaterialTheme.typography.labelMedium)
             }
+        }
+    }
 
+    @Composable
+    private fun Dashboard(ui: UiState, st: Settings, go: (Int, String?) -> Unit) {
+        val ok = androidx.compose.ui.graphics.Color(0xFF3DDC84); val bad = androidx.compose.ui.graphics.Color(0xFFFF5C7A)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Y29 Health", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(if (ui.connected) "● متصل" else "● قطع", color = if (ui.connected) ok else bad, style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = { go(3, "settings") }) { Text("⚙️") }
+            }
+            WatchHero(ui)
+            Text("HOCO Y29", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (ui.battery >= 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                LinearProgressIndicator(progress = ui.battery / 100f, modifier = Modifier.width(140.dp)); Text("  ${ui.battery}%")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Tile("⌚", "واچ‌فیس", Modifier.weight(1f)) { go(2, null) }
+                Tile("❤️", "سلامت", Modifier.weight(1f)) { go(1, null) }
+                Tile("🏃", "ورزش", Modifier.weight(1f)) { go(3, "sport") }
+                Tile("⚙️", "تنظیمات", Modifier.weight(1f)) { go(3, "settings") }
+            }
+            Section("👟 فعالیت امروز") {
+                Text("${ui.steps}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("قدم  •  هدف ${st.stepGoal}", style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(progress = (ui.steps.toFloat() / st.stepGoal.coerceAtLeast(1)).coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth())
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("ضربان قلب", if (ui.hr > 0) "${ui.hr}" else "—", ago(ui.hrTime), Modifier.weight(1f))
-                StatCard("اکسیژن خون", if (ui.spo2 > 0) "${ui.spo2}٪" else "—", ago(ui.spo2Time), Modifier.weight(1f))
+                StatCard("❤️ ضربان قلب", if (ui.hr > 0) "${ui.hr}" else "—", ago(ui.hrTime), Modifier.weight(1f))
+                StatCard("🩸 اکسیژن خون", if (ui.spo2 > 0) "${ui.spo2}٪" else "—", ago(ui.spo2Time), Modifier.weight(1f))
             }
-
             Section("وضعیت همگام‌سازی") {
                 Text("آخرین همگام‌سازی: ${ago(ui.lastSync)}")
                 if (ui.lastHc.isNotEmpty()) Text("Health Connect: ${ui.lastHc}", style = MaterialTheme.typography.bodySmall)
@@ -382,6 +424,64 @@ class MainActivity : ComponentActivity() {
                     Button(onClick = { requestHc() }) { Text("دادن مجوز") }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun StatsTab(ui: UiState, st: Settings) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("سلامت امروز", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Section("👟 قدم‌ها") {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { StepRing(ui.steps, st.stepGoal) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("🔥 کالری", "${ui.kcal}", "کیلوکالری", Modifier.weight(1f))
+                StatCard("📍 مسافت", "%.2f".format(ui.dist / 1000.0), "کیلومتر", Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("❤️ ضربان قلب", if (ui.hr > 0) "${ui.hr}" else "—", ago(ui.hrTime), Modifier.weight(1f))
+                StatCard("🩸 اکسیژن خون", if (ui.spo2 > 0) "${ui.spo2}٪" else "—", ago(ui.spo2Time), Modifier.weight(1f))
+            }
+        }
+    }
+
+    @Composable
+    private fun DeviceHeader(ui: UiState) {
+        Section("HOCO Y29") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (ui.connected) "● متصل" else "● قطع", color = if (ui.connected) androidx.compose.ui.graphics.Color(0xFF3DDC84) else androidx.compose.ui.graphics.Color(0xFFFF5C7A))
+                    Text(ui.status, style = MaterialTheme.typography.bodySmall)
+                    if (ui.battery >= 0) LinearProgressIndicator(progress = ui.battery / 100f, modifier = Modifier.fillMaxWidth(0.8f).padding(top = 6.dp))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("پس‌زمینه", style = MaterialTheme.typography.labelSmall)
+                    Switch(checked = ui.running, onCheckedChange = { if (it) ensureAndStart() else stopSvc() })
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MoreRow(icon: String, title: String, onClick: () -> Unit) {
+        Card(Modifier.fillMaxWidth().clickable { onClick() }, shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x3300E5FF)),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(icon, style = MaterialTheme.typography.titleLarge); Spacer(Modifier.width(14.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)); Text("‹")
+            }
+        }
+    }
+
+    @Composable
+    private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onBack) { Text("→") }; Spacer(Modifier.width(12.dp))
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+            Box(Modifier.weight(1f)) { content() }
         }
     }
 
