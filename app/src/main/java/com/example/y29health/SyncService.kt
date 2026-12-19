@@ -358,6 +358,12 @@ class SyncService : Service() {
         busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
         AppBus.log("اعلان به ساعت: نوع $type — $text")
     }
+    fun callEvent(type: Int, number: String, name: String) {
+        if (!ble.ready || dial.busy) { AppBus.log("تماس ارسال نشد (ساعت آماده نیست)"); return }
+        ble.sendRaw(Protocol.callFrame(type, number, name))
+        busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 30_000)
+        AppBus.log("تماس به ساعت: نوع $type — $name $number")
+    }
     fun dialInfo() { if (ble.ready) dial.requestInfo() else AppBus.log("ساعت متصل نیست") }
     fun dialList() { if (ble.ready) dial.requestList() else AppBus.log("ساعت متصل نیست") }
     fun dialDelete(id: String) { if (ble.ready) dial.delete(id) else AppBus.log("ساعت متصل نیست") }

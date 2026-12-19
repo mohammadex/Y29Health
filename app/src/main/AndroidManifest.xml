@@ -32,6 +32,13 @@
         <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:label="Y29 Health Bridge"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

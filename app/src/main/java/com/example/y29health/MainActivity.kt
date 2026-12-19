@@ -666,15 +666,25 @@ class MainActivity : ComponentActivity() {
             Section("اعلان‌ها و تماس روی ساعت") {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("نمایش تماس ورودی (با نام مخاطب)", Modifier.weight(1f)); Switch(checked = st.callOn, onCheckedChange = { v -> Prefs.update { it.copy(callOn = v) } }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("ارسال اعلان برنامه‌ها", Modifier.weight(1f)); Switch(checked = st.noticeOn, onCheckedChange = { v -> Prefs.update { it.copy(noticeOn = v) } }) }
-                val sel = st.noticeApps.split(',').toSet()
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("تلگرام" to "org.telegram.messenger", "واتساپ" to "com.whatsapp", "بله" to "ir.nasim", "ایتا" to "ir.eitaa.messenger", "پیامک گوگل" to "com.google.android.apps.messaging", "پیامک سامسونگ" to "com.samsung.android.messaging", "اینستاگرام" to "com.instagram.android", "جیمیل" to "com.google.android.gm").forEach { (t, p) ->
-                        FilterChip(selected = p in sel, onClick = { Prefs.update { it.copy(noticeApps = (if (p in sel) sel - p else sel + p).filter { x -> x.isNotEmpty() }.joinToString(",")) } }, label = { Text(t) })
+                val sel = st.noticeApps.split(',').filter { it.isNotEmpty() }.toSet()
+                var pick by remember { mutableStateOf(false) }
+                val apps = remember { packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }.distinctBy { it.second }.sortedBy { it.first.lowercase() } }
+                OutlinedButton(onClick = { pick = !pick }) { Text("انتخاب برنامه‌ها (${sel.size} انتخاب‌شده) ${if (pick) "▲" else "▼"}") }
+                if (pick) apps.forEach { (t, p) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t, Modifier.weight(1f))
+                        Switch(checked = p in sel, onCheckedChange = { v -> Prefs.update { it.copy(noticeApps = (if (v) sel + p else sel - p).joinToString(",")) } })
                     }
                 }
                 OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("دسترسی به اعلان‌ها (یک‌بار فعال کن)") }
-                Text("تست نوع پیام: بزن و ببین کدام آیکن روی ساعت می‌آید، بعد به من بگو", style = MaterialTheme.typography.bodySmall)
-                IntervalChips(listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 18), -1, -1, "") { v -> SyncService.instance?.notice(v, "تست $v") }
+                Text("تست نوع پیام (۹ تا ۱۷ را هنوز نزده‌ای؛ نتیجه را بگو)", style = MaterialTheme.typography.bodySmall)
+                IntervalChips(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17), -1, -1, "") { v -> SyncService.instance?.notice(v, "تست $v") }
+                Text("تست تماس: ورودی / پاسخ / پایان", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { SyncService.instance?.callEvent(1, "09120000000", "علی") }) { Text("ورودی") }
+                    OutlinedButton(onClick = { SyncService.instance?.callEvent(3, "09120000000", "علی") }) { Text("پاسخ") }
+                    OutlinedButton(onClick = { SyncService.instance?.callEvent(4, "09120000000", "علی") }) { Text("پایان") }
+                }
             }
             Section("ارسال زمان‌بندی‌شده‌ی موقعیت به ساعت") {
                 IntervalChips(listOf(0, 30, 60, 120), st.locMin, 60) { v -> Prefs.update { it.copy(locMin = v) }; resched() }

@@ -21,7 +21,8 @@ class Notifier : NotificationListenerService() {
                 if (!s.callOn || title.isBlank()) return
                 if (title == lastKey && now - lastAt < 60_000) return
                 lastKey = title; lastAt = now
-                svc.notice(0, title.take(40)); return
+                val isNum = title.all { it.isDigit() || it in "+ -()" }
+                svc.callEvent(1, if (isNum) title else "", if (isNum) "" else title); return
             }
             if (!s.noticeOn || pkg !in s.noticeApps.split(',')) return
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -29,7 +30,16 @@ class Notifier : NotificationListenerService() {
             val key = pkg + text
             if (key == lastKey && now - lastAt < 5_000) return
             lastKey = key; lastAt = now
-            svc.notice(if (pkg == "com.whatsapp") 4 else 12, text)
+            svc.notice(Protocol.noticeType(pkg), text)
+        } catch (e: Exception) { AppBus.log("اعلان: $e") }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        try {
+            Prefs.init(applicationContext)
+            if (sbn.notification?.category == Notification.CATEGORY_CALL && Prefs.s.callOn && lastKey.isNotEmpty()) {
+                lastKey = ""; SyncService.instance?.callEvent(4, "", "")
+            }
         } catch (e: Exception) { AppBus.log("اعلان: $e") }
     }
 }

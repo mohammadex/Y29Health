@@ -123,4 +123,21 @@ object Protocol {
             if (f.size < 20) f + 0xFF.toByte() else f
         }
     }
+
+    /** Call frame (FreeFitDevice.sendCall): 55 <type> <len> number <len> name. Types: 1 incoming, 3 answered, 4 ended. */
+    fun callFrame(type: Int, number: String, name: String): ByteArray {
+        val n = number.take(20).toByteArray(Charsets.UTF_8); val m = name.take(24).toByteArray(Charsets.UTF_8)
+        return byteArrayOf(0x55, type.toByte(), n.size.toByte()) + n + byteArrayOf(m.size.toByte()) + m
+    }
+    /** Icon type on the watch (tested by the user): 1 SMS, 2 WeChat, 3 QQ, 4 generic, 5 Facebook, 6 Twitter, 7 WhatsApp, 8 LinkedIn. */
+    fun noticeType(pkg: String): Int = when (pkg) {
+        "com.whatsapp", "com.whatsapp.w4b" -> 7
+        "com.tencent.mm" -> 2
+        "com.tencent.mobileqq" -> 3
+        "com.facebook.katana", "com.facebook.orca" -> 5
+        "com.twitter.android" -> 6
+        "com.linkedin.android" -> 8
+        "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging" -> 1
+        else -> 4
+    }
 }
