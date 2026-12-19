@@ -663,6 +663,19 @@ class MainActivity : ComponentActivity() {
                 SwitchRow("اجرای خودکار بعد از روشن شدن گوشی", st.autoStart) { v -> Prefs.update { it.copy(autoStart = v) } }
                 OutlinedButton(onClick = { batterySettings() }) { Text("جلوگیری از بسته شدن برنامه (باتری)") }
             }
+            Section("اعلان‌ها و تماس روی ساعت") {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("نمایش تماس ورودی (با نام مخاطب)", Modifier.weight(1f)); Switch(checked = st.callOn, onCheckedChange = { v -> Prefs.update { it.copy(callOn = v) } }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("ارسال اعلان برنامه‌ها", Modifier.weight(1f)); Switch(checked = st.noticeOn, onCheckedChange = { v -> Prefs.update { it.copy(noticeOn = v) } }) }
+                val sel = st.noticeApps.split(',').toSet()
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("تلگرام" to "org.telegram.messenger", "واتساپ" to "com.whatsapp", "بله" to "ir.nasim", "ایتا" to "ir.eitaa.messenger", "پیامک گوگل" to "com.google.android.apps.messaging", "پیامک سامسونگ" to "com.samsung.android.messaging", "اینستاگرام" to "com.instagram.android", "جیمیل" to "com.google.android.gm").forEach { (t, p) ->
+                        FilterChip(selected = p in sel, onClick = { Prefs.update { it.copy(noticeApps = (if (p in sel) sel - p else sel + p).filter { x -> x.isNotEmpty() }.joinToString(",")) } }, label = { Text(t) })
+                    }
+                }
+                OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("دسترسی به اعلان‌ها (یک‌بار فعال کن)") }
+                Text("تست نوع پیام: بزن و ببین کدام آیکن روی ساعت می‌آید، بعد به من بگو", style = MaterialTheme.typography.bodySmall)
+                IntervalChips(listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 18), -1, -1, "") { v -> SyncService.instance?.notice(v, "تست $v") }
+            }
             Section("ارسال زمان‌بندی‌شده‌ی موقعیت به ساعت") {
                 IntervalChips(listOf(0, 30, 60, 120), st.locMin, 60) { v -> Prefs.update { it.copy(locMin = v) }; resched() }
                 Text("۰ = خاموش. آدرس و قبله هر چند دقیقه یک‌بار به ساعت فرستاده می‌شود.", style = MaterialTheme.typography.bodySmall)

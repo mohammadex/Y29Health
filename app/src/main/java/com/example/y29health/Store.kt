@@ -17,6 +17,9 @@ data class Settings(
     val monTo: Int = 24,
     val locMin: Int = 0,
     val wxOff: Int = 21,
+    val noticeOn: Boolean = false,
+    val noticeApps: String = "org.telegram.messenger,com.whatsapp,ir.nasim,ir.eitaa.messenger,com.google.android.apps.messaging,com.samsung.android.messaging,com.instagram.android,com.google.android.gm",
+    val callOn: Boolean = true,
     val stepGoal: Int = 8000,
     val shiftHours: Double = 0.0,
     val autoStart: Boolean = true,
@@ -42,7 +45,7 @@ object Prefs {
             weatherOn = raw.getBoolean("weatherOn3", true),
             weatherMin = raw.getInt("weatherMin", 60),
             addressOn = raw.getBoolean("addressOn", true),
-            monDays = raw.getInt("monDays", 127), monFrom = raw.getInt("monFrom", 0), monTo = raw.getInt("monTo", 24), locMin = raw.getInt("locMin", 0), wxOff = raw.getInt("wxOff", 21),
+            monDays = raw.getInt("monDays", 127), monFrom = raw.getInt("monFrom", 0), monTo = raw.getInt("monTo", 24), locMin = raw.getInt("locMin", 0), wxOff = raw.getInt("wxOff", 21), noticeOn = raw.getBoolean("noticeOn", false), noticeApps = raw.getString("noticeApps", "org.telegram.messenger,com.whatsapp,ir.nasim,ir.eitaa.messenger,com.google.android.apps.messaging,com.samsung.android.messaging,com.instagram.android,com.google.android.gm") ?: "", callOn = raw.getBoolean("callOn", true),
             stepGoal = raw.getInt("stepGoal", 8000),
             shiftHours = raw.getString("shift", "0")?.toDoubleOrNull() ?: 0.0,
             autoStart = raw.getBoolean("autoStart", true),
@@ -62,7 +65,7 @@ object Prefs {
         raw.edit()
             .putInt("syncMin", n.syncMin).putBoolean("monitorOn", n.monitorOn).putInt("monitorMin", n.monitorMin)
             .putBoolean("weatherOn3", n.weatherOn).putInt("weatherMin", n.weatherMin).putBoolean("addressOn", n.addressOn)
-            .putInt("monDays", n.monDays).putInt("monFrom", n.monFrom).putInt("monTo", n.monTo).putInt("locMin", n.locMin).putInt("wxOff", n.wxOff)
+            .putInt("monDays", n.monDays).putInt("monFrom", n.monFrom).putInt("monTo", n.monTo).putInt("locMin", n.locMin).putInt("wxOff", n.wxOff).putBoolean("noticeOn", n.noticeOn).putString("noticeApps", n.noticeApps).putBoolean("callOn", n.callOn)
             .putInt("stepGoal", n.stepGoal).putString("shift", n.shiftHours.toString()).putBoolean("autoStart", n.autoStart).putInt("lang", n.lang)
             .putString("lat", n.lat?.toString()).putString("lon", n.lon?.toString()).putString("mac", n.mac)
             .apply()

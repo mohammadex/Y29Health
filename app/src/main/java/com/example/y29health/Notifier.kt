@@ -1,0 +1,35 @@
+package com.example.y29health
+
+import android.app.Notification
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+/** Forwards chosen apps' notifications and incoming-call notifications (title = contact name) to the watch. */
+class Notifier : NotificationListenerService() {
+    private var lastKey = ""
+    private var lastAt = 0L
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        try {
+            Prefs.init(applicationContext)
+            val s = Prefs.s; val n = sbn.notification ?: return; val pkg = sbn.packageName
+            val svc = SyncService.instance ?: return
+            val title = n.extras.getString("android.title") ?: ""
+            val body = n.extras.getCharSequence("android.text")?.toString() ?: ""
+            val now = System.currentTimeMillis()
+            if (n.category == Notification.CATEGORY_CALL) {
+                if (!s.callOn || title.isBlank()) return
+                if (title == lastKey && now - lastAt < 60_000) return
+                lastKey = title; lastAt = now
+                svc.notice(0, title.take(40)); return
+            }
+            if (!s.noticeOn || pkg !in s.noticeApps.split(',')) return
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+            val text = (if (body.isBlank()) title else "$title: $body").take(60)
+            val key = pkg + text
+            if (key == lastKey && now - lastAt < 5_000) return
+            lastKey = key; lastAt = now
+            svc.notice(if (pkg == "com.whatsapp") 4 else 12, text)
+        } catch (e: Exception) { AppBus.log("اعلان: $e") }
+    }
+}

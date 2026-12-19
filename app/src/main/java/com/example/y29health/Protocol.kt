@@ -113,4 +113,14 @@ object Protocol {
     }
 
     fun qiblaFrame(deg: Int): ByteArray = byteArrayOf(0xBA.toByte(), 0, deg.toByte(), (deg shr 8).toByte())
+
+    /** ZK message frames (from FreeFitDevice.sendMessageByZk): 23 <idx> <type> <17 bytes>; last frame (<20 bytes) ends with FF. */
+    fun msgFrames(type: Int, text: String): List<ByteArray> {
+        val b = text.toByteArray(Charsets.UTF_8); val n = b.size / 17; val r = b.size % 17
+        return (0..n).map { i ->
+            val chunk = if (i < n) b.copyOfRange(i * 17, i * 17 + 17) else b.copyOfRange(i * 17, i * 17 + r)
+            val f = byteArrayOf(0x23, i.toByte(), type.toByte()) + chunk
+            if (f.size < 20) f + 0xFF.toByte() else f
+        }
+    }
 }

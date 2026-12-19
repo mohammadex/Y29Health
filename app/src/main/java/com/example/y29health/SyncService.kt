@@ -351,6 +351,13 @@ class SyncService : Service() {
     }
 
     // ---------- watch face API ----------
+    /** Phone notification / incoming call text to the watch. type: 0 = call, 4 = WhatsApp, 12 = SMS/messages (others unverified). */
+    fun notice(type: Int, text: String) {
+        if (!ble.ready || dial.busy) { AppBus.log("اعلان ارسال نشد (ساعت آماده نیست)"); return }
+        Protocol.msgFrames(type, text).forEach { ble.sendRaw(it) }
+        busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
+        AppBus.log("اعلان به ساعت: نوع $type — $text")
+    }
     fun dialInfo() { if (ble.ready) dial.requestInfo() else AppBus.log("ساعت متصل نیست") }
     fun dialList() { if (ble.ready) dial.requestList() else AppBus.log("ساعت متصل نیست") }
     fun dialDelete(id: String) { if (ble.ready) dial.delete(id) else AppBus.log("ساعت متصل نیست") }
