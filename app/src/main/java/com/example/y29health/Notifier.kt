@@ -34,7 +34,8 @@ class Notifier : NotificationListenerService() {
             }
             if (!s.noticeOn || pkg !in s.noticeApps.split(',')) return
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-            val text = (if (body.isBlank()) title else "$title: $body").take(60)
+            val t = Protocol.clean(title).take(14); val bd = Protocol.clean(body)
+            val text = if (bd.isBlank()) t else if (t.isBlank()) bd else "$t: $bd"
             val key = pkg + text
             if (key == lastKey && now - lastAt < 5_000) return
             lastKey = key; lastAt = now

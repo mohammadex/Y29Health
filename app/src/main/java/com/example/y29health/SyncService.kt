@@ -358,11 +358,31 @@ class SyncService : Service() {
 
     // ---------- watch face API ----------
     /** Phone notification / incoming call text to the watch. type: 0 = call, 4 = WhatsApp, 12 = SMS/messages (others unverified). */
+    // Messages are queued and sent one at a time, >= 4 s apart (Fere Fit also queues them); a burst of long messages probably hung the watch.
+    private val noticeQ = ArrayDeque<Pair<Int, String>>()
+    private var nextNoticeAt = 0L
+    private var noticePump = false
     fun notice(type: Int, text: String) {
         if (!ble.ready || dial.busy) { AppBus.log("اعلان ارسال نشد (ساعت آماده نیست)"); return }
-        Protocol.msgFrames(type, text).forEach { ble.sendRaw(it) }
-        busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
-        AppBus.log("اعلان به ساعت: نوع $type — $text")
+        if (noticeQ.size >= 5) noticeQ.removeFirst()
+        noticeQ.addLast(type to text)
+        pumpNotice()
+    }
+    private fun pumpNotice() {
+        if (noticePump || noticeQ.isEmpty()) return
+        noticePump = true
+        val wait = maxOf(0L, nextNoticeAt - System.currentTimeMillis())
+        main.postDelayed({
+            noticePump = false
+            val m = noticeQ.removeFirstOrNull()
+            if (m != null && ble.ready && !dial.busy) {
+                Protocol.msgFrames(m.first, m.second).forEach { ble.sendRaw(it) }
+                nextNoticeAt = System.currentTimeMillis() + 4000
+                busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
+                AppBus.log("اعلان به ساعت: نوع ${m.first} — ${Protocol.limitBytes(Protocol.clean(m.second), 60)}")
+            }
+            pumpNotice()
+        }, wait)
     }
     /** Day totals that survive a watch reset: when the watch counter drops, the last value is added to a stored base (UI only; Health Connect logic is separate). */
     private fun dayTotals(d: Daily): Daily {

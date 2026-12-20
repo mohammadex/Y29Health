@@ -116,7 +116,7 @@ object Protocol {
 
     /** ZK message frames (from FreeFitDevice.sendMessageByZk): 23 <idx> <type> <17 bytes>; last frame (<20 bytes) ends with FF. */
     fun msgFrames(type: Int, text: String): List<ByteArray> {
-        val b = clean(text).take(60).toByteArray(Charsets.UTF_8); val n = b.size / 17; val r = b.size % 17
+        val b = limitBytes(clean(text), 60).toByteArray(Charsets.UTF_8); val n = b.size / 17; val r = b.size % 17
         return (0..n).map { i ->
             val chunk = if (i < n) b.copyOfRange(i * 17, i * 17 + 17) else b.copyOfRange(i * 17, i * 17 + r)
             val f = byteArrayOf(0x23, i.toByte(), type.toByte()) + chunk
@@ -155,10 +155,23 @@ object Protocol {
                 cp in 0x1F600..0x1F606 || cp == 0x1F609 || cp == 0x1F60A || cp == 0x1F60B || cp == 0x1F60D || cp == 0x1F642 || cp == 0x1F923 || cp == 0x1F602 || cp == 0x263A -> sb.append(":)")
                 cp == 0x1F622 || cp == 0x1F62D || cp == 0x1F61E || cp == 0x2639 -> sb.append(":(")
                 cp == 0x1F44D -> sb.append("+1")
+                cp < 0x20 || cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x206F || cp == 0xFEFF || cp == 0xAD || cp in 0x2190..0x21FF -> sb.append(if (cp == 0x0A || cp == 0x09) " " else "")
                 cp >= 0x1F000 || cp in 0x2600..0x27BF || cp in 0x2300..0x23FF || cp in 0x2B00..0x2BFF || cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || cp == 0x20E3 -> {}
                 else -> sb.appendCodePoint(cp)
             }
         }
         return sb.toString().replace(Regex(" {2,}"), " ").trim()
+    }
+
+    /** Same rule as Fere Fit getData(text, 60): at most 60 UTF-8 BYTES; longer text is cut to 57 bytes plus "...". */
+    fun limitBytes(s: String, max: Int): String {
+        if (s.toByteArray(Charsets.UTF_8).size <= max) return s
+        val sb = StringBuilder(); var n = 0; var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i); val c = String(Character.toChars(cp)); val l = c.toByteArray(Charsets.UTF_8).size
+            if (n + l > max - 3) break
+            sb.append(c); n += l; i += Character.charCount(cp)
+        }
+        return sb.toString().trimEnd() + "..."
     }
 }
