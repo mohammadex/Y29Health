@@ -71,6 +71,10 @@ class SyncService : Service() {
         super.onCreate()
         Prefs.init(this)
         instance = this
+        try {
+            val f = android.content.IntentFilter().apply { addAction("android.intent.action.PHONE_STATE"); addAction(android.content.Intent.ACTION_NEW_OUTGOING_CALL) }
+            androidx.core.content.ContextCompat.registerReceiver(this, callRx, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        } catch (e: Exception) { AppBus.log("ثبت گیرنده‌ی تماس: $e") }
         health = HealthSync(this)
         ble = Y29Ble(this, AppBus::log, ::onPacket, ::onState)
         dial = DialManager(ble, main)
@@ -102,7 +106,9 @@ class SyncService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val callRx = CallReceiver()
     override fun onDestroy() {
+        try { unregisterReceiver(callRx) } catch (_: Exception) {}
         main.removeCallbacksAndMessages(null)
         ble.stop()
         scope.cancel()

@@ -116,7 +116,7 @@ object Protocol {
 
     /** ZK message frames (from FreeFitDevice.sendMessageByZk): 23 <idx> <type> <17 bytes>; last frame (<20 bytes) ends with FF. */
     fun msgFrames(type: Int, text: String): List<ByteArray> {
-        val b = text.toByteArray(Charsets.UTF_8); val n = b.size / 17; val r = b.size % 17
+        val b = clean(text).take(60).toByteArray(Charsets.UTF_8); val n = b.size / 17; val r = b.size % 17
         return (0..n).map { i ->
             val chunk = if (i < n) b.copyOfRange(i * 17, i * 17 + 17) else b.copyOfRange(i * 17, i * 17 + r)
             val f = byteArrayOf(0x23, i.toByte(), type.toByte()) + chunk
@@ -126,7 +126,7 @@ object Protocol {
 
     /** Call frame (FreeFitDevice.sendCall): 55 <type> <len> number <len> name. Types: 1 incoming, 3 answered, 4 ended. */
     fun callFrame(type: Int, number: String, name: String): ByteArray {
-        val n = number.take(20).toByteArray(Charsets.UTF_8); val m = name.take(16).toByteArray(Charsets.UTF_8)
+        val n = number.take(20).toByteArray(Charsets.UTF_8); val m = clean(name).take(16).toByteArray(Charsets.UTF_8)
         return byteArrayOf(0x55, type.toByte(), n.size.toByte()) + n + byteArrayOf(m.size.toByte()) + m
     }
     /** Icon type on the watch (tested by the user): 1 SMS, 2 WeChat, 3 QQ, 4 generic, 5 Facebook, 6 Twitter, 7 WhatsApp, 8 LinkedIn, 9 Skype, 11 KakaoTalk, 14 Zalo, 15 Messenger; 10/12/13/16/17/18 generic. */
@@ -143,5 +143,22 @@ object Protocol {
         "com.linkedin.android" -> 8
         "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging" -> 1
         else -> 4
+    }
+
+    /** The watch font has no emoji (squares): hearts -> "<3", smileys -> ":)" / ":(", thumbs up -> "+1", everything else is dropped. */
+    fun clean(s: String): String {
+        val sb = StringBuilder(); var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i); i += Character.charCount(cp)
+            when {
+                cp == 0x2764 || cp in 0x1F493..0x1F49F || cp == 0x1F90D || cp == 0x1F90E || cp == 0x1F9E1 || cp == 0x1F5A4 -> sb.append("<3")
+                cp in 0x1F600..0x1F606 || cp == 0x1F609 || cp == 0x1F60A || cp == 0x1F60B || cp == 0x1F60D || cp == 0x1F642 || cp == 0x1F923 || cp == 0x1F602 || cp == 0x263A -> sb.append(":)")
+                cp == 0x1F622 || cp == 0x1F62D || cp == 0x1F61E || cp == 0x2639 -> sb.append(":(")
+                cp == 0x1F44D -> sb.append("+1")
+                cp >= 0x1F000 || cp in 0x2600..0x27BF || cp in 0x2300..0x23FF || cp in 0x2B00..0x2BFF || cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || cp == 0x20E3 -> {}
+                else -> sb.appendCodePoint(cp)
+            }
+        }
+        return sb.toString().replace(Regex(" {2,}"), " ").trim()
     }
 }

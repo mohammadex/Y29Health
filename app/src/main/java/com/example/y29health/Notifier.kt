@@ -23,7 +23,15 @@ class Notifier : NotificationListenerService() {
             val now = System.currentTimeMillis()
             val isCall = n.category == Notification.CATEGORY_CALL || pkg in CALL_PKGS
             if (isCall) AppBus.log("اعلان تماس دیده شد: $pkg — «$title» (تماس=${s.callOn})")
-            if (isCall) return // calls are sent by CallReceiver (incoming: ring broadcast, outgoing: NEW_OUTGOING_CALL)
+            if (isCall) { // normally CallReceiver sends calls; fallback for incoming when its broadcast was not delivered
+                val ringing = try { (getSystemService(TELEPHONY_SERVICE) as android.telephony.TelephonyManager).callState == android.telephony.TelephonyManager.CALL_STATE_RINGING } catch (_: Exception) { false }
+                if (s.callOn && ringing && !CallReceiver.sent && title.isNotBlank()) {
+                    CallReceiver.sent = true
+                    val isNum = title.all { it.isDigit() || it in "+ -()" }
+                    svc.callEvent(1, if (isNum) title else "", if (isNum) "" else title)
+                }
+                return
+            }
             if (!s.noticeOn || pkg !in s.noticeApps.split(',')) return
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
             val text = (if (body.isBlank()) title else "$title: $body").take(60)
@@ -37,8 +45,9 @@ class Notifier : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         try {
             Prefs.init(applicationContext)
-            if (sbn.notification?.category == Notification.CATEGORY_CALL && Prefs.s.callOn && lastKey.isNotEmpty()) {
+            if (sbn.notification?.category == Notification.CATEGORY_CALL && Prefs.s.callOn) {
                 lastKey = ""
+                if (CallReceiver.sent) { CallReceiver.sent = false; CallReceiver.outgoing = false; SyncService.instance?.callEvent(4, "", "") }
             }
         } catch (e: Exception) { AppBus.log("اعلان: $e") }
     }
