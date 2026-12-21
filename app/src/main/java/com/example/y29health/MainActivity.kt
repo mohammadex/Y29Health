@@ -220,11 +220,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun batterySettings() {
-        try {
-            startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        } catch (e: Exception) {
-            startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        if (pm.isIgnoringBatteryOptimizations(packageName)) toast("بهینه‌سازی باتری برای برنامه خاموش است. در سامسونگ: باتری ← بدون محدودیت را هم بزن")
+        else toast("اجازه را بده؛ اگر پنجره باز نشد در صفحه‌ی بعد باتری ← بدون محدودیت را انتخاب کن")
+        val tries = listOf(
+            { Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")) },
+            { Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) },
+            { Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")) })
+        for (t in tries) { try { startActivity(t()); return } catch (_: Exception) {} }
     }
 
     private fun copyLog(ui: UiState) {
@@ -691,7 +694,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("دسترسی به اعلان‌ها (یک‌بار فعال کن)") }
-                Text("تست نوع پیام (۹ تا ۱۷ را هنوز نزده‌ای؛ نتیجه را بگو)", style = MaterialTheme.typography.bodySmall)
+                val uiS by AppBus.state.collectAsStateWithLifecycle()
+                Text("فریم پیام ارسال‌شده به ساعت: ${uiS.msgUsed} از ${SyncService.MSG_BUDGET} (سقف محافظ برای جلوگیری از هنگ ساعت)", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { SyncService.instance?.resetMsgBudget(); toast("شمارنده صفر شد") }) { Text("پیام‌های ساعت را پاک کردم (ریست شمارنده)") }
+                Text("تست نوع پیام (۱۰، ۱۳، ۱۶، ۱۷ فقط عمومی‌اند)", style = MaterialTheme.typography.bodySmall)
                 IntervalChips(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17), -1, -1, "") { v -> SyncService.instance?.notice(v, "تست $v") }
                 OutlinedButton(onClick = {
                     androidx.core.app.ActivityCompat.requestPermissions(this@MainActivity, arrayOf(android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.PROCESS_OUTGOING_CALLS), 78)

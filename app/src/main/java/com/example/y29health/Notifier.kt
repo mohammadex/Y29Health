@@ -25,7 +25,7 @@ class Notifier : NotificationListenerService() {
             if (isCall) AppBus.log("اعلان تماس دیده شد: $pkg — «$title» (تماس=${s.callOn})")
             if (isCall) { // normally CallReceiver sends calls; fallback for incoming when its broadcast was not delivered
                 val ringing = try { (getSystemService(TELEPHONY_SERVICE) as android.telephony.TelephonyManager).callState == android.telephony.TelephonyManager.CALL_STATE_RINGING } catch (_: Exception) { false }
-                if (s.callOn && ringing && !CallReceiver.sent && title.isNotBlank()) {
+                if (s.callOn && (ringing || (n.actions?.size ?: 0) >= 2) && !CallReceiver.sent && title.isNotBlank()) {
                     CallReceiver.sent = true
                     val isNum = title.all { it.isDigit() || it in "+ -()" }
                     svc.callEvent(1, if (isNum) title else "", if (isNum) "" else title)

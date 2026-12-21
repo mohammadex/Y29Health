@@ -24,6 +24,7 @@ import kotlin.math.abs
 
 class SyncService : Service() {
     companion object {
+        const val MSG_BUDGET = 36
         const val CH = "y29_sync"
         const val NID = 1
         const val A_SYNC = "sync"
@@ -198,6 +199,9 @@ class SyncService : Service() {
         runSync()
         val now = System.currentTimeMillis()
         readyAt = now; lastRun[0] = now
+        resetMsgBudget()
+        fun ok(p: String) = checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        AppBus.log("مجوزهای تماس: وضعیت تلفن=${ok(android.Manifest.permission.READ_PHONE_STATE)} سابقه=${ok(android.Manifest.permission.READ_CALL_LOG)} مخاطبین=${ok(android.Manifest.permission.READ_CONTACTS)} تماس‌خروجی=${ok(android.Manifest.permission.PROCESS_OUTGOING_CALLS)}")
         wxPending = Prefs.s.weatherOn && now - Prefs.raw.getLong("lastWx", 0L) > Prefs.s.weatherMin * 60_000L
         busyUntil = now + 90_000
     }
@@ -359,6 +363,9 @@ class SyncService : Service() {
     // ---------- watch face API ----------
     /** Phone notification / incoming call text to the watch. type: 0 = call, 4 = WhatsApp, 12 = SMS/messages (others unverified). */
     // Messages are queued and sent one at a time, >= 4 s apart (Fere Fit also queues them); a burst of long messages probably hung the watch.
+    @Volatile private var msgFrames = 0
+    /** In two watch resets (about 51 and 47 message frames since the last reset) the watch hung; cap frames per session as a precaution (unproven hypothesis: its message buffer overflows). */
+    fun resetMsgBudget() { msgFrames = 0; AppBus.update { it.copy(msgUsed = 0) } }
     private val noticeQ = ArrayDeque<Pair<Int, String>>()
     private var nextNoticeAt = 0L
     private var noticePump = false
@@ -375,8 +382,12 @@ class SyncService : Service() {
         main.postDelayed({
             noticePump = false
             val m = noticeQ.removeFirstOrNull()
-            if (m != null && ble.ready && !dial.busy) {
-                Protocol.msgFrames(m.first, m.second).forEach { ble.sendRaw(it) }
+            val fr = m?.let { Protocol.msgFrames(it.first, it.second) }
+            if (m != null && fr != null && msgFrames + fr.size > MSG_BUDGET) {
+                AppBus.log("سقف پیام‌های ساعت پر است (${msgFrames}/$MSG_BUDGET فریم)؛ پیام ارسال نشد")
+            } else if (m != null && fr != null && ble.ready && !dial.busy) {
+                msgFrames += fr.size; AppBus.update { it.copy(msgUsed = msgFrames) }
+                fr.forEach { ble.sendRaw(it) }
                 nextNoticeAt = System.currentTimeMillis() + 4000
                 busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
                 AppBus.log("اعلان به ساعت: نوع ${m.first} — ${Protocol.limitBytes(Protocol.clean(m.second), 60)}")

@@ -73,6 +73,7 @@ object Prefs {
 }
 
 data class UiState(
+    val msgUsed: Int = 0,
     val sleepMin: Int = 0,
     val sleepDeep: Int = 0,
     val sleepLight: Int = 0,
