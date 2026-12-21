@@ -695,13 +695,20 @@ class MainActivity : ComponentActivity() {
                 }
                 OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("دسترسی به اعلان‌ها (یک‌بار فعال کن)") }
                 val uiS by AppBus.state.collectAsStateWithLifecycle()
-                Text("فریم پیام ارسال‌شده به ساعت: ${uiS.msgUsed} از ${SyncService.MSG_BUDGET} (سقف محافظ برای جلوگیری از هنگ ساعت)", style = MaterialTheme.typography.bodySmall)
+                Text("فریم پیام ارسال‌شده به ساعت: ${uiS.msgUsed} از ${st.msgBudget} (سقف محافظ برای جلوگیری از هنگ ساعت)", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { SyncService.instance?.resetMsgBudget(); toast("شمارنده صفر شد") }) { Text("پیام‌های ساعت را پاک کردم (ریست شمارنده)") }
+                Text("سقف فریم پیام (بالاتر = پیام بیشتر، ولی ریسک هنگ بیشتر؛ ریست‌ها در حدود ۴۷ تا ۵۱ فریم بود)", style = MaterialTheme.typography.bodySmall)
+                IntervalChips(listOf(24, 36, 42, 48), st.msgBudget, 36, "فریم") { v -> Prefs.update { it.copy(msgBudget = v) } }
                 Text("تست نوع پیام (۱۰، ۱۳، ۱۶، ۱۷ فقط عمومی‌اند)", style = MaterialTheme.typography.bodySmall)
                 IntervalChips(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17), -1, -1, "") { v -> SyncService.instance?.notice(v, "تست $v") }
                 OutlinedButton(onClick = {
                     androidx.core.app.ActivityCompat.requestPermissions(this@MainActivity, arrayOf(android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.PROCESS_OUTGOING_CALLS), 78)
                 }) { Text("مجوز تماس و مخاطبین (برای نمایش نام تماس‌گیرنده)") }
+                val pg = { p: String -> androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity, p) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+                fun mk(b: Boolean) = if (b) "✅" else "❌"
+                Text("وضعیت مجوزها: تلفن ${mk(pg(android.Manifest.permission.READ_PHONE_STATE))}  سابقه‌ی تماس ${mk(pg(android.Manifest.permission.READ_CALL_LOG))}  مخاطبین ${mk(pg(android.Manifest.permission.READ_CONTACTS))}  تماس خروجی ${mk(pg(android.Manifest.permission.PROCESS_OUTGOING_CALLS))}", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) }) { Text("باز کردن تنظیمات برنامه (اگر پنجره‌ی مجوز نیامد)") }
+                Text("اگر مجوزها ❌ ماند: در صفحه‌ی بعد ⋮ بالا ← «Allow restricted settings»، بعد مجوزها ← تلفن، مخاطبین و سابقه‌ی تماس را «مجاز» کن.", style = MaterialTheme.typography.bodySmall)
                 Text("تست تماس (نام «علی» روی ساعت می‌ماند تا تماس بعدی)", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { SyncService.instance?.callEvent(1, "09120000000", "علی") }) { Text("ورودی") }

@@ -24,7 +24,6 @@ import kotlin.math.abs
 
 class SyncService : Service() {
     companion object {
-        const val MSG_BUDGET = 36
         const val CH = "y29_sync"
         const val NID = 1
         const val A_SYNC = "sync"
@@ -383,8 +382,8 @@ class SyncService : Service() {
             noticePump = false
             val m = noticeQ.removeFirstOrNull()
             val fr = m?.let { Protocol.msgFrames(it.first, it.second) }
-            if (m != null && fr != null && msgFrames + fr.size > MSG_BUDGET) {
-                AppBus.log("سقف پیام‌های ساعت پر است (${msgFrames}/$MSG_BUDGET فریم)؛ پیام ارسال نشد")
+            if (m != null && fr != null && msgFrames + fr.size > Prefs.s.msgBudget) {
+                AppBus.log("سقف پیام‌های ساعت پر است (${msgFrames}/${Prefs.s.msgBudget} فریم)؛ پیام ارسال نشد")
             } else if (m != null && fr != null && ble.ready && !dial.busy) {
                 msgFrames += fr.size; AppBus.update { it.copy(msgUsed = msgFrames) }
                 fr.forEach { ble.sendRaw(it) }
