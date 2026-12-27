@@ -31,6 +31,7 @@ class SyncService : Service() {
         const val A_WEATHER = "weather"
         const val A_RESCHEDULE = "resched"
         const val A_STOP = "stop"
+        const val A_STOP_RING = "stopring"
 
         @Volatile var instance: SyncService? = null
 
@@ -94,6 +95,7 @@ class SyncService : Service() {
             A_MEASURE -> measureNow()
             A_WEATHER -> pushWeather()
             A_RESCHEDULE -> scheduleTicks()
+            A_STOP_RING -> Alerts.stopRing(this)
             A_STOP -> { shutdown(); return START_NOT_STICKY }
         }
         if (!started) {
@@ -146,10 +148,26 @@ class SyncService : Service() {
         } else startForeground(NID, n)
     }
 
+    private var lostRun: Runnable? = null
+    private fun lowBattery(pct: Int) {
+        val last = Prefs.raw.getLong("lowBatAt", 0L); val now = System.currentTimeMillis()
+        if (now - last < 6 * 3600_000L) return
+        Prefs.raw.edit().putLong("lowBatAt", now).apply()
+        Alerts.notify(this, 43, "باتری ساعت کم است", if (pct >= 0) "$pct٪ باقی مانده" else "ساعت باتری کم اعلام کرد")
+    }
+    /** Phone asks the watch to vibrate / ring (51 01 start, 51 00 stop; watch answers D1 <state>). Untested. */
+    fun sendAntiLost(on: Boolean) { if (ble.ready) ble.sendJob(listOf(byteArrayOf(0x70, if (on) 1 else 0)), Y29Ble.P_REPLY, 0) }
+    fun findWatch(on: Boolean) {
+        if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
+        ble.sendJob(listOf(byteArrayOf(0x51, if (on) 1 else 0)), Y29Ble.P_REPLY, Y29Ble.K_TIME + 10, replace = true)
+    }
     private fun onState(text: String, connected: Boolean) {
         lastNotif = text
         if (!connected) dial.abort("اتصال قطع شد")
         AppBus.update { it.copy(status = text, connected = connected) }
+        lostRun?.let { main.removeCallbacks(it) }; lostRun = null
+        if (connected) Alerts.cancel(this, 42)
+        else if (Prefs.s.alertsOn) { lostRun = Runnable { Alerts.notify(this, 42, "ارتباط با ساعت قطع است", "ساعت دو دقیقه است به گوشی وصل نیست؛ شاید جا مانده یا دور شده") }.also { main.postDelayed(it, 120_000) } }
         getSystemService(NotificationManager::class.java).notify(NID, buildNotif(text))
     }
 
@@ -200,6 +218,7 @@ class SyncService : Service() {
         val now = System.currentTimeMillis()
         readyAt = now; lastRun[0] = now
         resetMsgBudget()
+        if (Prefs.s.antiLost) ble.sendJob(listOf(byteArrayOf(0x70, 1)), Y29Ble.P_NORMAL, 0)
         fun ok(p: String) = checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
         AppBus.log("مجوزهای تماس: وضعیت تلفن=${ok(android.Manifest.permission.READ_PHONE_STATE)} سابقه=${ok(android.Manifest.permission.READ_CALL_LOG)} مخاطبین=${ok(android.Manifest.permission.READ_CONTACTS)} تماس‌خروجی=${ok(android.Manifest.permission.PROCESS_OUTGOING_CALLS)}")
         wxPending = Prefs.s.weatherOn && now - Prefs.raw.getLong("lastWx", 0L) > Prefs.s.weatherMin * 60_000L
@@ -459,7 +478,11 @@ class SyncService : Service() {
         if (b.isEmpty()) return
         try {
             when (Protocol.u8(b, 0)) {
-                0x94 -> if (b.size >= 2) AppBus.update { it.copy(battery = Protocol.u8(b, 1)) }
+                0x94 -> if (b.size >= 2) { val p = Protocol.u8(b, 1); AppBus.update { it.copy(battery = p) }; if (Prefs.s.alertsOn && p in 1..15) lowBattery(p) }
+                0x53 -> if (Prefs.s.findPhoneOn && b.size >= 2) { if (Protocol.u8(b, 1) != 0) Alerts.ring(this) else Alerts.stopRing(this) }
+                0x72 -> if (Prefs.s.alertsOn && b.size >= 4 && Protocol.u8(b, 1) == 2 && Protocol.u8(b, 2) == 3 && Protocol.u8(b, 3) == 4) lowBattery(-1)
+                0xF0 -> if (Prefs.s.alertsOn && b.size >= 2 && Protocol.u8(b, 1) == 1) Alerts.notify(this, 44, "ساعت از گوشی دور شد", "هشدار دوری از ساعت دریافت شد")
+                0xD1 -> AppBus.log("پاسخ پیدا کردن ساعت: ${if (b.size >= 2) Protocol.u8(b, 1) else -1}")
                 0xB2, 0xB3 -> if (b.size >= 12 && Protocol.u8(b, 1) == 1) {
                     val d = Daily(Protocol.u32(b, 2), Protocol.u16(b, 6).toLong(), Protocol.u32(b, 8))
                     health.daily[LocalDate.now()] = d

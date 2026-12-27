@@ -470,6 +470,8 @@ class MainActivity : ComponentActivity() {
                     if (ui.battery >= 0) LinearProgressIndicator(progress = ui.battery / 100f, modifier = Modifier.fillMaxWidth(0.8f).padding(top = 6.dp))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    OutlinedButton(onClick = { SyncService.instance?.findWatch(true) }) { Text("🔔 پیدا کردن ساعت") }
+                    OutlinedButton(onClick = { SyncService.instance?.findWatch(false) }) { Text("توقف") }
                     Text("پس‌زمینه", style = MaterialTheme.typography.labelSmall)
                     Switch(checked = ui.running, onCheckedChange = { if (it) ensureAndStart() else stopSvc() })
                 }
@@ -715,6 +717,15 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton(onClick = { SyncService.instance?.callEvent(1, "09120000000", "علی") }) { Text("ورودی") }
                     OutlinedButton(onClick = { SyncService.instance?.callEvent(3, "09120000000", "علی") }) { Text("پاسخ") }
                     OutlinedButton(onClick = { SyncService.instance?.callEvent(4, "09120000000", "علی") }) { Text("پایان") }
+                }
+            }
+            Section("پیدا کردن گوشی و هشدارها") {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("پیدا کردن گوشی از ساعت (زنگ بلند)", Modifier.weight(1f)); Switch(checked = st.findPhoneOn, onCheckedChange = { v -> Prefs.update { it.copy(findPhoneOn = v) } }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("هشدار باتری کم و قطع شدن ساعت", Modifier.weight(1f)); Switch(checked = st.alertsOn, onCheckedChange = { v -> Prefs.update { it.copy(alertsOn = v) } }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("هشدار دوری روی خود ساعت (فرمان ۷۰؛ آزمایشی)", Modifier.weight(1f)); Switch(checked = st.antiLost, onCheckedChange = { v -> Prefs.update { it.copy(antiLost = v) }; SyncService.instance?.let { s -> s.sendAntiLost(v) } }) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { Alerts.ring(this@MainActivity) }) { Text("تست زنگ گوشی") }
+                    OutlinedButton(onClick = { Alerts.stopRing(this@MainActivity) }) { Text("توقف") }
                 }
             }
             Section("ارسال زمان‌بندی‌شده‌ی موقعیت به ساعت") {
