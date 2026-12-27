@@ -697,6 +697,7 @@ class MainActivity : ComponentActivity() {
                 val uiS by AppBus.state.collectAsStateWithLifecycle()
                 Text("فریم پیام ارسال‌شده به ساعت: ${uiS.msgUsed} از ${st.msgBudget} (سقف محافظ برای جلوگیری از هنگ ساعت)", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { SyncService.instance?.resetMsgBudget(); toast("شمارنده صفر شد") }) { Text("پیام‌های ساعت را پاک کردم (ریست شمارنده)") }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("صف هوشمند ارسال به ساعت (اولویت: تماس ← پیام ← پاسخ ساعت ← کارهای زمان‌بندی‌شده)", Modifier.weight(1f)); Switch(checked = st.smartQueue, onCheckedChange = { v -> Prefs.update { it.copy(smartQueue = v) } }) }
                 Text("سقف فریم پیام (بالاتر = پیام بیشتر، ولی ریسک هنگ بیشتر؛ ریست‌ها در حدود ۴۷ تا ۵۱ فریم بود)", style = MaterialTheme.typography.bodySmall)
                 IntervalChips(listOf(24, 36, 42, 48), st.msgBudget, 36, "فریم") { v -> Prefs.update { it.copy(msgBudget = v) } }
                 Text("تست نوع پیام (۱۰، ۱۳، ۱۶، ۱۷ فقط عمومی‌اند)", style = MaterialTheme.typography.bodySmall)

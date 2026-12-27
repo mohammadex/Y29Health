@@ -77,6 +77,7 @@ class SyncService : Service() {
         } catch (e: Exception) { AppBus.log("ثبت گیرنده‌ی تماس: $e") }
         health = HealthSync(this)
         ble = Y29Ble(this, AppBus::log, ::onPacket, ::onState)
+        ble.smartProvider = { Prefs.s.smartQueue }
         dial = DialManager(ble, main)
         ble.onWriteDone = { dial.onWriteDone() }
         ble.savedAddress = Prefs.s.mac
@@ -252,7 +253,7 @@ class SyncService : Service() {
     fun sendTime() {
         if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
         val is24 = android.text.format.DateFormat.is24HourFormat(this)
-        ble.sendRaw(Protocol.timeFrame(is24, Prefs.s.lang))
+        ble.sendJob(listOf(Protocol.timeFrame(is24, Prefs.s.lang)), Y29Ble.P_REPLY, Y29Ble.K_TIME, replace = true)
         AppBus.log("زمان و تاریخ گوشی به ساعت ارسال شد")
     }
 
@@ -330,7 +331,7 @@ class SyncService : Service() {
                     frame = Protocol.weatherFrame(r)
                     label = "${r.curTemp}° (امروز ${r.days[0].min}..${r.days[0].max}°)"
                 }
-                ble.sendRaw(frame, before = 3_000, after = 20_000)
+                ble.sendJob(listOf(frame), Y29Ble.P_NORMAL, Y29Ble.K_WX, before = 3_000, after = 20_000, replace = true)
                 if (testCode == null) Prefs.raw.edit().putLong("lastWx", System.currentTimeMillis()).apply()
                 AppBus.update { it.copy(weather = label) }
                 AppBus.log("آب‌وهوا ارسال شد: $label")
@@ -352,8 +353,7 @@ class SyncService : Service() {
                 if (l == null) null else withContext(Dispatchers.IO) { LocationHelper.street(this@SyncService, l.first, l.second) }
             }
             if (text.isNullOrBlank()) { AppBus.log("آدرس پیدا نشد (GPS/مجوز مکان/اینترنت را چک کن)"); return@launch }
-            Protocol.addressFrames(text).forEach { ble.sendRaw(it) }
-            loc?.let { ble.sendRaw(Protocol.qiblaFrame(Protocol.qiblaDeg(it.first, it.second))) }
+            ble.sendJob(Protocol.addressFrames(text) + listOfNotNull(loc?.let { Protocol.qiblaFrame(Protocol.qiblaDeg(it.first, it.second)) }), Y29Ble.P_REPLY, Y29Ble.K_ADDR, replace = true)
             AppBus.update { it.copy(address = text) }
             AppBus.log("آدرس ارسال شد: $text")
         }
@@ -365,34 +365,14 @@ class SyncService : Service() {
     @Volatile private var msgFrames = 0
     /** In two watch resets (about 51 and 47 message frames since the last reset) the watch hung; cap frames per session as a precaution (unproven hypothesis: its message buffer overflows). */
     fun resetMsgBudget() { msgFrames = 0; AppBus.update { it.copy(msgUsed = 0) } }
-    private val noticeQ = ArrayDeque<Pair<Int, String>>()
-    private var nextNoticeAt = 0L
-    private var noticePump = false
     fun notice(type: Int, text: String) {
         if (!ble.ready || dial.busy) { AppBus.log("اعلان ارسال نشد (ساعت آماده نیست)"); return }
-        if (noticeQ.size >= 5) noticeQ.removeFirst()
-        noticeQ.addLast(type to text)
-        pumpNotice()
-    }
-    private fun pumpNotice() {
-        if (noticePump || noticeQ.isEmpty()) return
-        noticePump = true
-        val wait = maxOf(0L, nextNoticeAt - System.currentTimeMillis())
-        main.postDelayed({
-            noticePump = false
-            val m = noticeQ.removeFirstOrNull()
-            val fr = m?.let { Protocol.msgFrames(it.first, it.second) }
-            if (m != null && fr != null && msgFrames + fr.size > Prefs.s.msgBudget) {
-                AppBus.log("سقف پیام‌های ساعت پر است (${msgFrames}/${Prefs.s.msgBudget} فریم)؛ پیام ارسال نشد")
-            } else if (m != null && fr != null && ble.ready && !dial.busy) {
-                msgFrames += fr.size; AppBus.update { it.copy(msgUsed = msgFrames) }
-                fr.forEach { ble.sendRaw(it) }
-                nextNoticeAt = System.currentTimeMillis() + 4000
-                busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
-                AppBus.log("اعلان به ساعت: نوع ${m.first} — ${Protocol.limitBytes(Protocol.clean(m.second), 60)}")
-            }
-            pumpNotice()
-        }, wait)
+        val fr = Protocol.msgFrames(type, text)
+        if (msgFrames + fr.size > Prefs.s.msgBudget) { AppBus.log("سقف پیام‌های ساعت پر است (${msgFrames}/${Prefs.s.msgBudget} فریم)؛ پیام ارسال نشد"); return }
+        msgFrames += fr.size; AppBus.update { it.copy(msgUsed = msgFrames) }
+        ble.sendJob(fr, Y29Ble.P_MSG, Y29Ble.K_MSG, after = 4_000, maxJobs = 5)
+        busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
+        AppBus.log("اعلان در صف: نوع $type — ${Protocol.limitBytes(Protocol.clean(text), 60)}")
     }
     /** Day totals that survive a watch reset: when the watch counter drops, the last value is added to a stored base (UI only; Health Connect logic is separate). */
     private fun dayTotals(d: Daily): Daily {
@@ -407,7 +387,7 @@ class SyncService : Service() {
     /** B5 <altitude m, 2 bytes BE> <pressure Pa, 3 bytes BE> (from FreeFitDevice.setAltitudeInfo). Effect on the watch is untested. */
     fun sendAltitude(alt: Int, pa: Int) {
         if (!ble.ready || dial.busy || phase != 0) return
-        ble.sendRaw(byteArrayOf(0xB5.toByte(), (alt shr 8).toByte(), alt.toByte(), (pa shr 16).toByte(), (pa shr 8).toByte(), pa.toByte()))
+        ble.sendJob(listOf(byteArrayOf(0xB5.toByte(), (alt shr 8).toByte(), alt.toByte(), (pa shr 16).toByte(), (pa shr 8).toByte(), pa.toByte())), Y29Ble.P_NORMAL, Y29Ble.K_ALT, replace = true)
         busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 60_000)
     }
     private val sleepAll = HashMap<Long, SleepRec>()
@@ -421,7 +401,7 @@ class SyncService : Service() {
     fun callEvent(type: Int, number: String, name: String) {
         if (!ble.ready || dial.busy) { AppBus.log("تماس ارسال نشد (ساعت آماده نیست)"); return }
         val fr = Protocol.callFrame(type, number, name)
-        if (ble.writeDirect(fr)) AppBus.log("→ " + fr.joinToString(" ") { "%02X".format(it) }) else ble.sendRaw(fr)
+        ble.sendJob(listOf(fr), Y29Ble.P_CALL, Y29Ble.K_CALL, bypass = true)
         busyUntil = maxOf(busyUntil, System.currentTimeMillis() + 30_000)
         AppBus.log("تماس به ساعت: نوع $type — $name $number")
     }

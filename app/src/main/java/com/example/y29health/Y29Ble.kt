@@ -34,6 +34,8 @@ class Y29Ble(
         val NOTIFY: UUID = UUID.fromString("6e40fc21-b5a3-f393-e0a9-e50e24dcca9e")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         const val GAP_MS = 350L
+        const val P_CALL = 0; const val P_MSG = 1; const val P_REPLY = 2; const val P_NORMAL = 3
+        const val K_MSG = 1; const val K_WX = 2; const val K_ADDR = 3; const val K_ALT = 4; const val K_CALL = 5; const val K_TIME = 6
     }
 
     var onReady: (() -> Unit)? = null
@@ -45,8 +47,14 @@ class Y29Ble(
     private val adapter: BluetoothAdapter? = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
-    private class Cmd(val data: ByteArray, val before: Long, val after: Long)
+    private class Cmd(val data: ByteArray, val before: Long, val after: Long, val prio: Int, val job: Int, val kind: Int, val last: Boolean, val bypass: Boolean)
     private val queue = ArrayDeque<Cmd>()
+    private var jobSeq = 0
+    private var activeJob = -1
+    private var waiting = false
+    private var waitRun: Runnable? = null
+    /** Smart queue on/off (set by the service from settings). Off = plain FIFO like before. */
+    var smartProvider: () -> Boolean = { true }
     private var quietUntil = 0L
     private var lastSendAt = 0L
     private var sending = false
@@ -71,7 +79,7 @@ class Y29Ble(
         main.removeCallbacksAndMessages(null)
         stopScan()
         ready = false
-        queue.clear()
+        queue.clear(); activeJob = -1; waiting = false
         sending = false
         try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {}
         gatt = null
@@ -139,8 +147,26 @@ class Y29Ble(
     fun send(vararg bytes: Int) = sendRaw(ByteArray(bytes.size) { bytes[it].toByte() })
 
     /** before: min idle ms since the previous command; after: quiet ms during which nothing else is sent. */
-    fun sendRaw(b: ByteArray, before: Long = 0, after: Long = 0) {
-        queue.addLast(Cmd(b, before, after))
+    fun sendRaw(b: ByteArray, before: Long = 0, after: Long = 0) = sendJob(listOf(b), P_NORMAL, 0, before, after)
+
+    /**
+     * One job = frames that must go out back-to-back (a message, an address). Priority: 0 call, 1 message, 2 reply to a watch request, 3 normal/scheduled.
+     * kind (>0) + replace: a newer job of the same kind replaces queued older ones. maxJobs: keep at most this many queued jobs of the kind.
+     * after: quiet time after the job (lower priorities wait); bypass: ignore that quiet time (calls).
+     */
+    fun sendJob(frames: List<ByteArray>, prio: Int = P_NORMAL, kind: Int = 0, before: Long = 0, after: Long = 0, replace: Boolean = false, maxJobs: Int = 0, bypass: Boolean = false) {
+        if (frames.isEmpty()) return
+        val smart = smartProvider()
+        val p = if (smart) prio else P_NORMAL
+        if (smart && kind > 0) {
+            if (replace) queue.removeAll { it.kind == kind && it.job != activeJob }
+            if (maxJobs > 0) while (queue.filter { it.kind == kind && it.job != activeJob }.map { it.job }.distinct().size >= maxJobs) {
+                val old = queue.first { it.kind == kind && it.job != activeJob }.job; queue.removeAll { it.job == old }
+            }
+        }
+        val id = ++jobSeq
+        frames.forEachIndexed { i, f -> queue.addLast(Cmd(f, if (i == 0) before else 0L, after, p, id, kind, i == frames.size - 1, smart && bypass)) }
+        if (waiting && smart && p == P_CALL) { waitRun?.let { main.removeCallbacks(it) }; waiting = false; sending = false }
         pump()
     }
 
@@ -162,19 +188,22 @@ class Y29Ble(
 
     private fun pump() {
         if (sending || queue.isEmpty() || !ready) return
-        val c = queue.first()
+        val c = (if (activeJob >= 0) queue.firstOrNull { it.job == activeJob } else null) ?: queue.minByOrNull { it.prio }!!
         val now = System.currentTimeMillis()
-        val wait = maxOf(quietUntil - now, c.before - (now - lastSendAt), 0L)
+        val inJob = c.job == activeJob
+        val wait = if (inJob) 0L else maxOf(if (c.bypass) 0L else quietUntil - now, c.before - (now - lastSendAt), 0L)
         if (wait > 0) {
-            sending = true
-            main.postDelayed({ sending = false; pump() }, wait)
+            sending = true; waiting = true
+            val r = Runnable { waiting = false; sending = false; pump() }
+            waitRun = r; main.postDelayed(r, wait)
             return
         }
-        queue.removeFirst()
+        queue.remove(c)
         sending = true
         write(c.data)
         lastSendAt = now
-        if (c.after > 0) quietUntil = now + c.after
+        activeJob = if (c.last) -1 else c.job
+        if (c.last && c.after > 0) quietUntil = now + c.after
         main.postDelayed({ sending = false; pump() }, GAP_MS)
     }
 
@@ -218,7 +247,7 @@ class Y29Ble(
                 main.post {
                     ready = false
                     sending = false
-                    queue.clear()
+                    queue.clear(); activeJob = -1; waiting = false
                     onState("قطع شد؛ تلاش مجدد…", false)
                     try { g.close() } catch (_: Exception) {}
                     if (gatt === g) gatt = null
