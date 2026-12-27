@@ -721,6 +721,8 @@ class MainActivity : ComponentActivity() {
             }
             Section("پیدا کردن گوشی و هشدارها") {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("پیدا کردن گوشی از ساعت (زنگ بلند)", Modifier.weight(1f)); Switch(checked = st.findPhoneOn, onCheckedChange = { v -> Prefs.update { it.copy(findPhoneOn = v) } }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("کنترل موسیقی از ساعت و نمایش نام آهنگ (آزمایشی)", Modifier.weight(1f)); Switch(checked = st.musicOn, onCheckedChange = { v -> Prefs.update { it.copy(musicOn = v) } }) }
+                OutlinedButton(onClick = { SyncService.instance?.sendMusicInfo("Test Artist", "Test Song") }) { Text("تست نام آهنگ روی ساعت") }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("هشدار باتری کم و قطع شدن ساعت", Modifier.weight(1f)); Switch(checked = st.alertsOn, onCheckedChange = { v -> Prefs.update { it.copy(alertsOn = v) } }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("هشدار دوری روی خود ساعت (فرمان ۷۰؛ آزمایشی)", Modifier.weight(1f)); Switch(checked = st.antiLost, onCheckedChange = { v -> Prefs.update { it.copy(antiLost = v) }; SyncService.instance?.let { s -> s.sendAntiLost(v) } }) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

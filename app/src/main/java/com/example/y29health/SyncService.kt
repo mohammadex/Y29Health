@@ -157,6 +157,12 @@ class SyncService : Service() {
     }
     /** Phone asks the watch to vibrate / ring (51 01 start, 51 00 stop; watch answers D1 <state>). Untested. */
     fun sendAntiLost(on: Boolean) { if (ble.ready) ble.sendJob(listOf(byteArrayOf(0x70, if (on) 1 else 0)), Y29Ble.P_REPLY, 0) }
+    fun sendMusicInfo(artist: String, title: String) {
+        if (!ble.ready || dial.busy || !Prefs.s.musicOn) return
+        val fr = (if (artist.isNotBlank()) Protocol.musicFrames(artist, 1) else emptyList()) + Protocol.musicFrames(title, 2)
+        ble.sendJob(fr, Y29Ble.P_NORMAL, Y29Ble.K_MUSIC, after = 1_500, replace = true)
+        AppBus.log("آهنگ به ساعت: $artist — $title")
+    }
     fun findWatch(on: Boolean) {
         if (!ble.ready) { AppBus.log("ساعت متصل نیست"); return }
         ble.sendJob(listOf(byteArrayOf(0x51, if (on) 1 else 0)), Y29Ble.P_REPLY, Y29Ble.K_TIME + 10, replace = true)
@@ -218,6 +224,7 @@ class SyncService : Service() {
         val now = System.currentTimeMillis()
         readyAt = now; lastRun[0] = now
         resetMsgBudget()
+        main.postDelayed({ MusicControl.resend() }, 20_000)
         if (Prefs.s.antiLost) ble.sendJob(listOf(byteArrayOf(0x70, 1)), Y29Ble.P_NORMAL, 0)
         fun ok(p: String) = checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
         AppBus.log("مجوزهای تماس: وضعیت تلفن=${ok(android.Manifest.permission.READ_PHONE_STATE)} سابقه=${ok(android.Manifest.permission.READ_CALL_LOG)} مخاطبین=${ok(android.Manifest.permission.READ_CONTACTS)} تماس‌خروجی=${ok(android.Manifest.permission.PROCESS_OUTGOING_CALLS)}")
@@ -479,6 +486,11 @@ class SyncService : Service() {
         try {
             when (Protocol.u8(b, 0)) {
                 0x94 -> if (b.size >= 2) { val p = Protocol.u8(b, 1); AppBus.update { it.copy(battery = p) }; if (Prefs.s.alertsOn && p in 1..15) lowBattery(p) }
+                0x99 -> if (Prefs.s.musicOn && b.size >= 2) MusicControl.handle(this, Protocol.u8(b, 1))
+                0x41 -> if (Prefs.s.musicOn && b.size >= 3 && Protocol.u8(b, 1) == 4) {
+                    val am = getSystemService(android.media.AudioManager::class.java)
+                    am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Protocol.u8(b, 2).coerceIn(0, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)), android.media.AudioManager.FLAG_SHOW_UI)
+                }
                 0x53 -> if (Prefs.s.findPhoneOn && b.size >= 2) { if (Protocol.u8(b, 1) != 0) Alerts.ring(this) else Alerts.stopRing(this) }
                 0x72 -> if (Prefs.s.alertsOn && b.size >= 4 && Protocol.u8(b, 1) == 2 && Protocol.u8(b, 2) == 3 && Protocol.u8(b, 3) == 4) lowBattery(-1)
                 0xF0 -> if (Prefs.s.alertsOn && b.size >= 2 && Protocol.u8(b, 1) == 1) Alerts.notify(this, 44, "ساعت از گوشی دور شد", "هشدار دوری از ساعت دریافت شد")

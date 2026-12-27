@@ -174,4 +174,16 @@ object Protocol {
         }
         return sb.toString().trimEnd() + "..."
     }
+
+    /** Track name frames (FreeFitDevice.setMusicMsgData): 99 02 <1 artist | 2 title> <seq from 1> + 16 bytes UTF-16BE (zero padded to 20), then 99 02 <type> FF. */
+    fun musicFrames(text: String, type: Int): List<ByteArray> {
+        val data = clean(text).take(24).toByteArray(Charsets.UTF_16BE)
+        val out = mutableListOf<ByteArray>(); var i = 0; var seq = 1
+        while (i < data.size) {
+            val f = ByteArray(20); f[0] = 0x99.toByte(); f[1] = 2; f[2] = type.toByte(); f[3] = seq.toByte()
+            val n = minOf(16, data.size - i); System.arraycopy(data, i, f, 4, n); out.add(f); i += 16; seq++
+        }
+        out.add(byteArrayOf(0x99.toByte(), 2, type.toByte(), 0xFF.toByte()))
+        return out
+    }
 }

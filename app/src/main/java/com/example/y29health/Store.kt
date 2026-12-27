@@ -20,6 +20,7 @@ data class Settings(
     val msgBudget: Int = 36,
     val smartQueue: Boolean = true,
     val findPhoneOn: Boolean = true,
+    val musicOn: Boolean = true,
     val alertsOn: Boolean = true,
     val antiLost: Boolean = false,
     val noticeOn: Boolean = false,
@@ -50,7 +51,7 @@ object Prefs {
             weatherOn = raw.getBoolean("weatherOn3", true),
             weatherMin = raw.getInt("weatherMin", 60),
             addressOn = raw.getBoolean("addressOn", true),
-            monDays = raw.getInt("monDays", 127), monFrom = raw.getInt("monFrom", 0), monTo = raw.getInt("monTo", 24), locMin = raw.getInt("locMin", 0), wxOff = raw.getInt("wxOff", 21), msgBudget = raw.getInt("msgBudget", 36), smartQueue = raw.getBoolean("smartQueue", true), findPhoneOn = raw.getBoolean("findPhoneOn", true), alertsOn = raw.getBoolean("alertsOn", true), antiLost = raw.getBoolean("antiLost", false), noticeOn = raw.getBoolean("noticeOn", false), noticeApps = raw.getString("noticeApps", "org.telegram.messenger,com.whatsapp,ir.nasim,ir.eitaa.messenger,com.google.android.apps.messaging,com.samsung.android.messaging,com.instagram.android,com.google.android.gm") ?: "", callOn = raw.getBoolean("callOn", true),
+            monDays = raw.getInt("monDays", 127), monFrom = raw.getInt("monFrom", 0), monTo = raw.getInt("monTo", 24), locMin = raw.getInt("locMin", 0), wxOff = raw.getInt("wxOff", 21), msgBudget = raw.getInt("msgBudget", 36), smartQueue = raw.getBoolean("smartQueue", true), findPhoneOn = raw.getBoolean("findPhoneOn", true), musicOn = raw.getBoolean("musicOn", true), alertsOn = raw.getBoolean("alertsOn", true), antiLost = raw.getBoolean("antiLost", false), noticeOn = raw.getBoolean("noticeOn", false), noticeApps = raw.getString("noticeApps", "org.telegram.messenger,com.whatsapp,ir.nasim,ir.eitaa.messenger,com.google.android.apps.messaging,com.samsung.android.messaging,com.instagram.android,com.google.android.gm") ?: "", callOn = raw.getBoolean("callOn", true),
             stepGoal = raw.getInt("stepGoal", 8000),
             shiftHours = raw.getString("shift", "0")?.toDoubleOrNull() ?: 0.0,
             autoStart = raw.getBoolean("autoStart", true),
@@ -70,7 +71,7 @@ object Prefs {
         raw.edit()
             .putInt("syncMin", n.syncMin).putBoolean("monitorOn", n.monitorOn).putInt("monitorMin", n.monitorMin)
             .putBoolean("weatherOn3", n.weatherOn).putInt("weatherMin", n.weatherMin).putBoolean("addressOn", n.addressOn)
-            .putInt("monDays", n.monDays).putInt("monFrom", n.monFrom).putInt("monTo", n.monTo).putInt("locMin", n.locMin).putInt("wxOff", n.wxOff).putInt("msgBudget", n.msgBudget).putBoolean("smartQueue", n.smartQueue).putBoolean("findPhoneOn", n.findPhoneOn).putBoolean("alertsOn", n.alertsOn).putBoolean("antiLost", n.antiLost).putBoolean("noticeOn", n.noticeOn).putString("noticeApps", n.noticeApps).putBoolean("callOn", n.callOn)
+            .putInt("monDays", n.monDays).putInt("monFrom", n.monFrom).putInt("monTo", n.monTo).putInt("locMin", n.locMin).putInt("wxOff", n.wxOff).putInt("msgBudget", n.msgBudget).putBoolean("smartQueue", n.smartQueue).putBoolean("findPhoneOn", n.findPhoneOn).putBoolean("musicOn", n.musicOn).putBoolean("alertsOn", n.alertsOn).putBoolean("antiLost", n.antiLost).putBoolean("noticeOn", n.noticeOn).putString("noticeApps", n.noticeApps).putBoolean("callOn", n.callOn)
             .putInt("stepGoal", n.stepGoal).putString("shift", n.shiftHours.toString()).putBoolean("autoStart", n.autoStart).putInt("lang", n.lang)
             .putString("lat", n.lat?.toString()).putString("lon", n.lon?.toString()).putString("mac", n.mac)
             .apply()

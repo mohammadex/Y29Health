@@ -9,7 +9,7 @@ class Notifier : NotificationListenerService() {
     companion object {
         val CALL_PKGS = setOf("com.android.incallui", "com.samsung.android.incallui", "com.google.android.dialer", "com.android.server.telecom", "com.samsung.android.dialer")
     }
-    override fun onListenerConnected() { AppBus.log("دسترسی اعلان‌ها فعال است") }
+    override fun onListenerConnected() { AppBus.log("دسترسی اعلان‌ها فعال است"); Prefs.init(applicationContext); MusicControl.start(applicationContext) }
     private var lastKey = ""
     private var lastAt = 0L
 

@@ -35,7 +35,7 @@ class Y29Ble(
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         const val GAP_MS = 350L
         const val P_CALL = 0; const val P_MSG = 1; const val P_REPLY = 2; const val P_NORMAL = 3
-        const val K_MSG = 1; const val K_WX = 2; const val K_ADDR = 3; const val K_ALT = 4; const val K_CALL = 5; const val K_TIME = 6
+        const val K_MSG = 1; const val K_WX = 2; const val K_ADDR = 3; const val K_ALT = 4; const val K_CALL = 5; const val K_TIME = 6; const val K_MUSIC = 7
     }
 
     var onReady: (() -> Unit)? = null
